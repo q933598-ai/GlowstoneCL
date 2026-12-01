@@ -4628,6 +4628,9 @@ fn refresh_capes(app: &mut App) {
         app.capes_entries.clear();
         app.capes_active_id = None;
         app.capes_selected_id = None;
+        app.cape_preview_frames.clear();
+        app.cape_preview_frame_index = 0;
+        app.cape_preview_angle = 0.0;
         return;
     };
     match capes::load_collection(&account.uuid) {
@@ -4645,9 +4648,28 @@ fn refresh_capes(app: &mut App) {
             app.capes_entries.clear();
             app.capes_active_id = None;
             app.capes_selected_id = None;
+            app.cape_preview_frames.clear();
+            app.cape_preview_frame_index = 0;
             app.notice = Some(error);
         }
     }
+    refresh_cape_preview(app);
+}
+
+fn refresh_cape_preview(app: &mut App) {
+    let account_uuid = wardrobe_account(app).map(|account| account.uuid.clone());
+    let selected_id = app.capes_selected_id.clone();
+    app.cape_preview_frame_index = 0;
+    app.cape_preview_frames = match (account_uuid, selected_id) {
+        (Some(account_uuid), Some(cape_id)) => match capes::load_frames(&account_uuid, &cape_id) {
+            Ok(frames) => frames,
+            Err(error) => {
+                app.notice = Some(format!("Не удалось загрузить предпросмотр плаща: {error}"));
+                Vec::new()
+            }
+        },
+        _ => Vec::new(),
+    };
 }
 
 fn refresh_wardrobe(app: &mut App) {
