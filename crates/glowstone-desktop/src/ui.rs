@@ -475,7 +475,7 @@ impl Default for App {
             cape_name: String::new(),
             cape_preview_frames: Vec::new(),
             cape_preview_frame_index: 0,
-            cape_preview_angle: 0.0,
+            cape_preview_angle: std::f32::consts::PI - 0.58,
             recent_plays: store::load_recent_plays(),
             selected_news: None,
             background,
@@ -4669,6 +4669,7 @@ fn refresh_cape_preview(app: &mut App) {
     let account_uuid = wardrobe_account(app).map(|account| account.uuid.clone());
     let selected_id = app.capes_selected_id.clone();
     app.cape_preview_frame_index = 0;
+    app.cape_preview_angle = std::f32::consts::PI - 0.58;
     app.cape_preview_frames = match (account_uuid, selected_id) {
         (Some(account_uuid), Some(cape_id)) => match capes::load_frames(&account_uuid, &cape_id) {
             Ok(frames) => frames,
@@ -4832,11 +4833,16 @@ fn capes_page(app: &App) -> Element<'_, Message> {
             } else {
                 "Не удалось загрузить кадры плаща для предпросмотра. Попробуй выбрать его ещё раз."
             };
+            let action_button: Element<'_, Message> = if selected_skin.is_none() {
+                primary_button("Открыть гардероб", Message::Navigate(Page::Wardrobe)).into()
+            } else {
+                Space::new().height(0).into()
+            };
             container(
                 column![
                     text("ПРЕДПРОСМОТР НА ПЕРСОНАЖЕ").size(9).color(CYAN),
                     text(hint).size(10).color(MUTED),
-                    primary_button("Открыть гардероб", Message::Navigate(Page::Wardrobe)),
+                    action_button,
                 ]
                 .spacing(8),
             )
