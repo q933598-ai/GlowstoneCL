@@ -535,6 +535,43 @@ pub fn active_cape_directory(account_uuid: &str) -> Result<Option<PathBuf>, Stri
     Ok(Some(directory))
 }
 
+/// Export the active cape as a standard 64×32 PNG for Horizon Offline.
+///
+/// Horizon's native renderer accepts one PNG through HORIZON_OFFLINE_CAPE.
+/// GIF animation remains available in the Java cape mod; Horizon currently
+/// consumes the first frame until its renderer gains animated cape textures.
+pub fn active_cape_png_path(account_uuid: &str) -> Result<Option<PathBuf>, String> {
+    let Some(directory) = active_cape_directory(account_uuid)? else {
+        return Ok(None);
+    };
+    let collection = load_collection(account_uuid)?;
+    let active_id = collection.active_cape_id.as_deref()
+        .ok_or_else(|| "Для аккаунта не выбран активный плащ.".to_owned())?;
+    let frames = load_frames(account_uuid, active_id)?;
+    let frame = frames.first()
+        .ok_or_else(|| "У активного плаща нет сохранённых кадров.".to_owned())?;
+
+    let mut pixels = Vec::with_capacity((CAPE_WIDTH * CAPE_HEIGHT) as usize);
+    for y in 0..CAPE_HEIGHT {
+        for x in 0..CAPE_WIDTH {
+            let source_x = (u64::from(x) * u64::from(frame.width) / u64::from(CAPE_WIDTH)) as u32;
+            let source_y = (u64::from(y) * u64::from(frame.height) / u64::from(CAPE_HEIGHT)) as u32;
+            let index = (source_y.min(frame.height - 1) * frame.width
+                + source_x.min(frame.width - 1)) as usize;
+            pixels.push(frame.pixels[index]);
+        }
+    }
+
+    let bytes = encode_png(&pixels, CAPE_WIDTH, CAPE_HEIGHT)?;
+    let path = directory.join("horizon-active.png");
+    let temporary = directory.join("horizon-active.png.tmp");
+    std::fs::write(&temporary, bytes)
+        .map_err(|error| format!("Не удалось подготовить плащ для Horizon: {error}"))?;
+    std::fs::rename(&temporary, &path)
+        .map_err(|error| format!("Не удалось сохранить плащ для Horizon: {error}"))?;
+    Ok(Some(path))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
