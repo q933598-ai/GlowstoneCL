@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use tokio::task::JoinSet;
 
-use glowstone_core::{GameInstance, GamePlatform, LoaderKind};
+use glowstone_core::{ClientDistribution, GameInstance, GamePlatform, LoaderKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha1::Sha1;
@@ -861,4 +861,41 @@ pub fn remove(instance_id: &str, project_id: &str) -> Result<Vec<InstalledMod>, 
     save_manifest(instance_id, &manifest)?;
     hydrate_installed_icons(&mut manifest.mods);
     Ok(manifest.mods)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile(client: ClientDistribution, loader: LoaderKind) -> GameInstance {
+        GameInstance {
+            id: glowstone_core::InstanceId(
+                "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+            ),
+            name: "Glowstone test".to_owned(),
+            description: String::new(),
+            platform: GamePlatform::Java,
+            client,
+            game_version: "1.20.1".to_owned(),
+            loader,
+            loader_version: None,
+            state: glowstone_core::InstanceState::NotInstalled,
+        }
+    }
+
+    #[test]
+    fn modrinth_filters_glowstone_profiles_by_the_selected_mod_loader() {
+        let fabric = profile(ClientDistribution::Glowstone, LoaderKind::Fabric);
+        assert_eq!(loader_tag(&fabric).unwrap(), "fabric");
+
+        let forge = profile(ClientDistribution::Glowstone, LoaderKind::Forge);
+        assert_eq!(loader_tag(&forge).unwrap(), "forge");
+    }
+
+    #[test]
+    fn glowstone_does_not_make_vanilla_profiles_accept_loader_mods() {
+        let vanilla = profile(ClientDistribution::Glowstone, LoaderKind::Vanilla);
+        assert!(loader_tag(&vanilla).is_err());
+    }
 }
