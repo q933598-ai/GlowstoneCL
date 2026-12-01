@@ -1,7 +1,7 @@
 //! Glowstone's account-owned cape collection.
 //!
-//! Cape assets are normalised to 64x32 RGBA PNG frames so Java and Horizon
-//! adapters can consume the same data without depending on the import format.
+//! Cape assets are stored as RGBA PNG frames at their imported resolution
+//! (from 64x32 up to 1024x512) so Java and Horizon adapters can share them.
 use std::io::Cursor;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
@@ -15,9 +15,12 @@ use crate::store;
 
 pub const CAPE_WIDTH: u32 = 64;
 pub const CAPE_HEIGHT: u32 = 32;
-const MAX_SOURCE_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_CAPE_WIDTH: u32 = 1024;
+pub const MAX_CAPE_HEIGHT: u32 = 512;
+const MAX_SOURCE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_FRAMES: usize = 120;
-const MAX_FRAME_BYTES: u64 = (CAPE_WIDTH * CAPE_HEIGHT * 4) as u64;
+const MAX_FRAME_BYTES: u64 = (MAX_CAPE_WIDTH * MAX_CAPE_HEIGHT * 4) as u64;
+const MAX_DECODED_BYTES: u64 = 128 * 1024 * 1024;
 const COLLECTION_FILE: &str = "capes.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,14 +50,34 @@ pub struct CapeCollection {
 
 #[derive(Debug, Clone)]
 pub struct CapeFrame {
+    pub width: u32,
+    pub height: u32,
     pub pixels: Arc<Vec<[u8; 4]>>,
     /// Frame duration in milliseconds, clamped to a safe and useful range.
     pub duration_ms: u16,
 }
 
 struct DecodedFrame {
+    width: u32,
+    height: u32,
     pixels: Vec<[u8; 4]>,
     duration_ms: u16,
+}
+
+fn is_valid_cape_dimensions(width: u32, height: u32) -> bool {
+    width >= CAPE_WIDTH
+        && height >= CAPE_HEIGHT
+        && width <= MAX_CAPE_WIDTH
+        && height <= MAX_CAPE_HEIGHT
+        && u64::from(width) == u64::from(height) * 2
+}
+
+fn validate_cape_dimensions(width: u32, height: u32) -> Result<(), String> {
+    if is_valid_cape_dimensions(width, height) {
+        Ok(())
+    } else {
+        Err("Размер плаща должен быть от 64×32 до 1024×512 пикселей с пропорцией 2:1.".to_owned())
+    }
 }
 
 fn account_directory(account_uuid: &str) -> Result<PathBuf, String> {
@@ -124,7 +147,7 @@ pub fn load_collection(account_uuid: &str) -> Result<CapeCollection, String> {
         Uuid::parse_str(&cape.id)
             .map_err(|_| "В списке плащей найден некорректный ID.".to_owned())?;
         if cape.frame_count == 0 || cape.frame_count > MAX_FRAMES
-            || cape.width != CAPE_WIDTH || cape.height != CAPE_HEIGHT
+            || !is_valid_cape_dimensions(cape.width, cape.height)
         {
             return Err("В списке плащей найдены некорректные данные.".to_owned());
         }
@@ -137,18 +160,19 @@ fn decode_png(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String> {
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info()
         .map_err(|error| format!("Не удалось прочитать PNG плаща: {error}"))?;
-    if reader.info().width != CAPE_WIDTH || reader.info().height != CAPE_HEIGHT {
-        return Err("Текстура плаща должна иметь размер ровно 64×32 пикселя.".to_owned());
-    }
+    let width = reader.info().width;
+    let height = reader.info().height;
+    validate_cape_dimensions(width, height)?;
+    let pixel_count = (width as usize) * (height as usize);
     let mut buffer = vec![0; reader.output_buffer_size()];
     let output = reader.next_frame(&mut buffer)
         .map_err(|error| format!("Не удалось декодировать PNG плаща: {error}"))?;
-    if output.width != CAPE_WIDTH || output.height != CAPE_HEIGHT {
-        return Err("Текстура плаща должна иметь размер ровно 64×32 пикселя.".to_owned());
+    if output.width != width || output.height != height {
+        return Err("Размер декодированной текстуры плаща не совпадает с заголовком PNG.".to_owned());
     }
 
     let decoded = &buffer[..output.buffer_size()];
-    let mut pixels = Vec::with_capacity((CAPE_WIDTH * CAPE_HEIGHT) as usize);
+    let mut pixels = Vec::with_capacity(pixel_count);
     match output.color_type {
         png::ColorType::Rgba => {
             for pixel in decoded.chunks_exact(4) {
@@ -174,10 +198,10 @@ fn decode_png(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String> {
             return Err("Не удалось преобразовать палитровый PNG плаща.".to_owned());
         }
     }
-    if pixels.len() != (CAPE_WIDTH * CAPE_HEIGHT) as usize {
+    if pixels.len() != pixel_count {
         return Err("PNG плаща содержит некорректное количество пикселей.".to_owned());
     }
-    Ok(vec![DecodedFrame { pixels, duration_ms: 1000 }])
+    Ok(vec![DecodedFrame { width, height, pixels, duration_ms: 1000 }])
 }
 
 fn decode_gif(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String> {
@@ -193,9 +217,10 @@ fn decode_gif(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String> {
         .map_err(|error| format!("Не удалось открыть GIF плаща: {error}"))?;
     let width = decoder.width() as u32;
     let height = decoder.height() as u32;
-    if width != CAPE_WIDTH || height != CAPE_HEIGHT {
-        return Err("Анимированный плащ должен иметь размер кадра ровно 64×32 пикселя.".to_owned());
-    }
+    validate_cape_dimensions(width, height)?;
+    let pixel_count = (width as usize) * (height as usize);
+    let frame_bytes = u64::from(width) * u64::from(height) * 4;
+    let mut decoded_bytes = 0_u64;
 
     // GIF frames are often only changed rectangles. Compose them onto the logical
     // canvas and honour transparency plus disposal methods before saving each frame.
@@ -210,20 +235,24 @@ fn decode_gif(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String> {
         screen.blit_frame(frame)
             .map_err(|error| format!("Не удалось собрать кадр GIF плаща: {error}"))?;
 
+        if decoded_bytes.saturating_add(frame_bytes) > MAX_DECODED_BYTES {
+            return Err("Анимация слишком большая для безопасного импорта. Уменьши разрешение или количество кадров.".to_owned());
+        }
         let rgba = screen.pixels_rgba();
         let pixels = rgba.pixels()
             .map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect::<Vec<_>>();
-        if pixels.len() != (CAPE_WIDTH * CAPE_HEIGHT) as usize {
+        if pixels.len() != pixel_count {
             return Err("GIF содержит кадр с некорректным размером.".to_owned());
         }
+        decoded_bytes += frame_bytes;
 
         let duration_ms = if frame.delay == 0 {
             100
         } else {
             (u32::from(frame.delay) * 10).clamp(40, 10_000) as u16
         };
-        frames.push(DecodedFrame { pixels, duration_ms });
+        frames.push(DecodedFrame { width, height, pixels, duration_ms });
     }
 
     if frames.is_empty() {
@@ -232,13 +261,14 @@ fn decode_gif(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String> {
     Ok(frames)
 }
 
-fn encode_png(pixels: &[[u8; 4]]) -> Result<Vec<u8>, String> {
-    if pixels.len() != (CAPE_WIDTH * CAPE_HEIGHT) as usize {
+fn encode_png(pixels: &[[u8; 4]], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    let pixel_count = (width as usize) * (height as usize);
+    if !is_valid_cape_dimensions(width, height) || pixels.len() != pixel_count {
         return Err("Невозможно сохранить кадр плаща с некорректным размером.".to_owned());
     }
-    let mut bytes = Vec::with_capacity((CAPE_WIDTH * CAPE_HEIGHT * 4) as usize + 128);
+    let mut bytes = Vec::with_capacity(pixel_count * 4 + 128);
     {
-        let mut encoder = png::Encoder::new(&mut bytes, CAPE_WIDTH, CAPE_HEIGHT);
+        let mut encoder = png::Encoder::new(&mut bytes, width, height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header()
@@ -256,7 +286,7 @@ fn write_frames(directory: &Path, frames: &[DecodedFrame]) -> Result<(), String>
     for (index, frame) in frames.iter().enumerate() {
         let path = directory.join(format!("frame-{index:03}.png"));
         let temporary = directory.join(format!("frame-{index:03}.png.tmp"));
-        let bytes = encode_png(&frame.pixels)?;
+        let bytes = encode_png(&frame.pixels, frame.width, frame.height)?;
         std::fs::write(&temporary, bytes)
             .map_err(|error| format!("Не удалось сохранить кадр плаща: {error}"))?;
         std::fs::rename(&temporary, &path)
@@ -279,7 +309,7 @@ pub fn import_cape(
     // Validate the account before doing potentially expensive image decoding.
     let _ = account_directory(account_uuid)?;
     if source_bytes.is_empty() || source_bytes.len() > MAX_SOURCE_BYTES {
-        return Err("Файл плаща должен быть не больше 16 МБ.".to_owned());
+        return Err("Файл плаща должен быть не больше 32 МБ.".to_owned());
     }
 
     let (source_format, frames) = if source_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -301,8 +331,8 @@ pub fn import_cape(
     let entry = CapeEntry {
         id: id.clone(),
         name,
-        width: CAPE_WIDTH,
-        height: CAPE_HEIGHT,
+        width: frames[0].width,
+        height: frames[0].height,
         frame_count: frames.len(),
         animated: frames.len() > 1,
         source_format,
@@ -339,7 +369,12 @@ pub fn load_frames(account_uuid: &str, cape_id: &str) -> Result<Vec<CapeFrame>, 
             .into_iter()
             .next()
             .ok_or_else(|| "Не удалось декодировать кадр плаща.".to_owned())?;
+        if frame.width != cape.width || frame.height != cape.height {
+            return Err("Размер сохранённого кадра не совпадает с данными коллекции.".to_owned());
+        }
         frames.push(CapeFrame {
+            width: frame.width,
+            height: frame.height,
             pixels: Arc::new(frame.pixels),
             duration_ms: durations.get(index).copied().unwrap_or(100).clamp(40, 10_000),
         });
@@ -404,6 +439,17 @@ mod tests {
         assert!(clean_cape_name("  \n  ").is_err());
         assert!(clean_cape_name(&"x".repeat(33)).is_err());
         assert!(clean_cape_name("Glowstone").is_ok());
+    }
+
+    #[test]
+    fn accepts_standard_and_hd_cape_dimensions() {
+        assert!(is_valid_cape_dimensions(64, 32));
+        assert!(is_valid_cape_dimensions(128, 64));
+        assert!(is_valid_cape_dimensions(1024, 512));
+        assert!(!is_valid_cape_dimensions(32, 16));
+        assert!(!is_valid_cape_dimensions(1025, 512));
+        assert!(!is_valid_cape_dimensions(1024, 513));
+        assert!(!is_valid_cape_dimensions(1024, 256));
     }
 
     #[test]
