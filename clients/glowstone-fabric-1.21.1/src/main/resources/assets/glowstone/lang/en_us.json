@@ -1,4 +1,5 @@
 {
-  "category.glowstone": "Glowstone",
-  "key.glowstone.open_menu": "Open Glowstone Menu"
+  "category.glowstone": "Glowstone Client",
+  "key.glowstone.open_menu": "Open ClickGUI",
+  "key.glowstone.hud_editor": "Open HUD Editor"
 }
