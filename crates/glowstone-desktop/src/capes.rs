@@ -535,21 +535,13 @@ pub fn active_cape_directory(account_uuid: &str) -> Result<Option<PathBuf>, Stri
     Ok(Some(directory))
 }
 
-/// Export the active cape as a standard 64×32 PNG for Horizon Offline.
-///
-/// Horizon's native renderer accepts one PNG through HORIZON_OFFLINE_CAPE.
-/// GIF animation remains available in the Java cape mod; Horizon currently
-/// consumes the first frame until its renderer gains animated cape textures.
-pub fn active_cape_png_path(account_uuid: &str) -> Result<Option<PathBuf>, String> {
-    let Some(directory) = active_cape_directory(account_uuid)? else {
-        return Ok(None);
-    };
-    let collection = load_collection(account_uuid)?;
-    let active_id = collection.active_cape_id.as_deref()
-        .ok_or_else(|| "Для аккаунта не выбран активный плащ.".to_owned())?;
-    let frames = load_frames(account_uuid, active_id)?;
-    let frame = frames.first()
-        .ok_or_else(|| "У активного плаща нет сохранённых кадров.".to_owned())?;
+fn horizon_cape_pixels(frame: &CapeFrame) -> Result<Vec<[u8; 4]>, String> {
+    let source_len = frame.width as usize * frame.height as usize;
+    if !is_valid_cape_dimensions(frame.width, frame.height)
+        || frame.pixels.len() != source_len
+    {
+        return Err("Кадр плаща нельзя преобразовать в текстуру Horizon.".to_owned());
+    }
 
     let mut pixels = Vec::with_capacity((CAPE_WIDTH * CAPE_HEIGHT) as usize);
     for y in 0..CAPE_HEIGHT {
@@ -561,7 +553,26 @@ pub fn active_cape_png_path(account_uuid: &str) -> Result<Option<PathBuf>, Strin
             pixels.push(frame.pixels[index]);
         }
     }
+    Ok(pixels)
+}
 
+/// Export the active cape as a standard 64×32 PNG for Horizon Offline.
+///
+/// Horizon's native renderer accepts one PNG through HORIZON_OFFLINE_CAPE.
+/// GIF animation remains available in the Java cape mod; Horizon currently
+/// consumes the first frame as a static texture.
+pub fn active_cape_png_path(account_uuid: &str) -> Result<Option<PathBuf>, String> {
+    let Some(directory) = active_cape_directory(account_uuid)? else {
+        return Ok(None);
+    };
+    let collection = load_collection(account_uuid)?;
+    let active_id = collection.active_cape_id.as_deref()
+        .ok_or_else(|| "Для аккаунта не выбран активный плащ.".to_owned())?;
+    let frames = load_frames(account_uuid, active_id)?;
+    let frame = frames.first()
+        .ok_or_else(|| "У активного плаща нет сохранённых кадров.".to_owned())?;
+
+    let pixels = horizon_cape_pixels(frame)?;
     let bytes = encode_png(&pixels, CAPE_WIDTH, CAPE_HEIGHT)?;
     let path = directory.join("horizon-active.png");
     // Write directly so selecting another cape can replace the existing file
@@ -592,6 +603,29 @@ mod tests {
         assert!(!is_valid_cape_dimensions(1025, 512));
         assert!(!is_valid_cape_dimensions(1024, 513));
         assert!(!is_valid_cape_dimensions(1024, 256));
+    }
+
+    #[test]
+    fn hd_cape_is_resampled_to_horizon_standard_texture() {
+        let pixels = (0..(128 * 64))
+            .map(|index| {
+                let x = (index % 128) as u8;
+                let y = (index / 128) as u8;
+                [x, y, 77, 255]
+            })
+            .collect::<Vec<_>>();
+        let frame = CapeFrame {
+            width: 128,
+            height: 64,
+            pixels: Arc::new(pixels),
+            duration_ms: 100,
+        };
+        let resampled = horizon_cape_pixels(&frame).unwrap();
+        assert_eq!(resampled.len(), (64 * 32) as usize);
+        assert_eq!(resampled[0], [0, 0, 77, 255]);
+        assert_eq!(resampled[1], [2, 0, 77, 255]);
+        assert_eq!(resampled[64], [0, 2, 77, 255]);
+        assert_eq!(resampled[63 + 31 * 64], [126, 62, 77, 255]);
     }
 
     #[test]
