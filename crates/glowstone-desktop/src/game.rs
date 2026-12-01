@@ -312,7 +312,9 @@ pub async fn launch_instance(
     } else {
         None
     };
-    let active_offline_cape = if account.kind == AccountKind::Offline {
+    let active_offline_cape = if instance.platform == GamePlatform::HorizonOffline
+        && account.kind == AccountKind::Offline
+    {
         capes::active_cape_png_path(&account.uuid)?
     } else {
         None
