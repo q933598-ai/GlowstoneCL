@@ -4,4 +4,4 @@ mod instance;
 mod platform;
 
 pub use instance::{GameInstance, InstanceId, InstanceState, InstanceValidationError};
-pub use platform::{GamePlatform, LoaderKind};
+pub use platform::{ClientDistribution, GamePlatform, LoaderKind};

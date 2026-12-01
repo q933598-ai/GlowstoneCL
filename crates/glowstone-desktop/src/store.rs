@@ -3,7 +3,7 @@ use std::io::Cursor;
 use std::path::PathBuf;
 
 use directories::BaseDirs;
-use glowstone_core::{GameInstance, GamePlatform, InstanceId, InstanceState, LoaderKind};
+use glowstone_core::{ClientDistribution, GameInstance, GamePlatform, InstanceId, InstanceState, LoaderKind};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
@@ -438,11 +438,34 @@ pub fn create_instance(
     platform: GamePlatform,
     loader: LoaderKind,
 ) -> Result<GameInstance, String> {
+    create_instance_with_client(
+        name,
+        description,
+        version,
+        platform,
+        ClientDistribution::Vanilla,
+        loader,
+    )
+}
+
+/// Create a profile with an explicit Java client distribution.
+///
+/// The chosen mod loader stays independent, so Glowstone profiles can still
+/// install compatible Fabric/Forge/NeoForge/Quilt mods through existing catalogs.
+pub fn create_instance_with_client(
+    name: String,
+    description: String,
+    version: String,
+    platform: GamePlatform,
+    client: ClientDistribution,
+    loader: LoaderKind,
+) -> Result<GameInstance, String> {
     let instance = GameInstance {
         id: InstanceId(Uuid::new_v4().to_string()),
         name,
         description,
         platform,
+        client,
         game_version: version,
         loader,
         loader_version: None,

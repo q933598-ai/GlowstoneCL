@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{GamePlatform, LoaderKind};
+use crate::{ClientDistribution, GamePlatform, LoaderKind};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct InstanceId(pub String);
@@ -21,6 +21,9 @@ pub struct GameInstance {
     #[serde(default)]
     pub description: String,
     pub platform: GamePlatform,
+    /// Java client layer; legacy profiles without this field deserialize as Vanilla.
+    #[serde(default)]
+    pub client: ClientDistribution,
     pub game_version: String,
     pub loader: LoaderKind,
     /// Exact loader build pinned by imported modpacks; absent for ordinary profiles.
@@ -33,6 +36,10 @@ impl GameInstance {
     pub fn validate(&self) -> Result<(), InstanceValidationError> {
         if self.name.trim().is_empty() {
             return Err(InstanceValidationError::EmptyName);
+        }
+
+        if !self.client.is_valid_for(self.platform) {
+            return Err(InstanceValidationError::ClientDistributionRequiresJava);
         }
 
         if !self.loader.is_valid_for(self.platform) {
@@ -64,6 +71,8 @@ impl GameInstance {
 pub enum InstanceValidationError {
     #[error("Instance name must not be empty")]
     EmptyName,
+    #[error("Glowstone Java is only available for the Minecraft Java platform")]
+    ClientDistributionRequiresJava,
     #[error("Loader {loader:?} is incompatible with platform {platform:?}")]
     LoaderPlatformMismatch {
         platform: GamePlatform,
@@ -90,11 +99,25 @@ mod tests {
             name: "Test".to_owned(),
             description: String::new(),
             platform,
+            client: ClientDistribution::Vanilla,
             game_version: "1.20.1".to_owned(),
             loader,
             loader_version: loader_version.map(str::to_owned),
             state: InstanceState::NotInstalled,
         }
+    }
+
+    #[test]
+    fn glowstone_distribution_is_java_only() {
+        let mut profile = instance(GamePlatform::Java, LoaderKind::Fabric, None);
+        profile.client = ClientDistribution::Glowstone;
+        assert!(profile.validate().is_ok());
+
+        profile.platform = GamePlatform::Horizon;
+        assert_eq!(
+            profile.validate(),
+            Err(InstanceValidationError::ClientDistributionRequiresJava),
+        );
     }
 
     #[test]

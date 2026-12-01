@@ -22,6 +22,36 @@ impl GamePlatform {
     }
 }
 
+/// Java client distribution installed on top of the selected Minecraft version.
+///
+/// This is deliberately separate from [LoaderKind]: Glowstone Java can use its
+/// own client layer while Fabric/Forge/NeoForge/Quilt remain optional mod loaders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientDistribution {
+    Vanilla,
+    Glowstone,
+}
+
+impl Default for ClientDistribution {
+    fn default() -> Self {
+        Self::Vanilla
+    }
+}
+
+impl ClientDistribution {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Vanilla => "Minecraft Vanilla",
+            Self::Glowstone => "Glowstone Java",
+        }
+    }
+
+    pub const fn is_valid_for(self, platform: GamePlatform) -> bool {
+        !matches!(self, Self::Glowstone) || matches!(platform, GamePlatform::Java)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LoaderKind {

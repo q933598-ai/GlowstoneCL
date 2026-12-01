@@ -3,7 +3,7 @@
 //! into GlowstoneCL's plain-text launcher state.
 use std::path::{Path, PathBuf};
 
-use glowstone_core::{GameInstance, GamePlatform, LoaderKind};
+use glowstone_core::{ClientDistribution, GameInstance, GamePlatform, LoaderKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha1::{Digest, Sha1};
@@ -384,6 +384,7 @@ mod tests {
             name: "Test".to_owned(),
             description: String::new(),
             platform: GamePlatform::Java,
+            client: ClientDistribution::Vanilla,
             game_version: "1.20.1".to_owned(),
             loader: LoaderKind::Fabric,
             loader_version: None,
