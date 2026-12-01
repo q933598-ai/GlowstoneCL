@@ -4874,6 +4874,79 @@ fn capes_page(app: &App) -> Element<'_, Message> {
         .get(app.cape_preview_frame_index)
         .cloned();
 
+    let java_cape_instances: Vec<_> = app.data.instances.iter()
+        .filter(|instance| {
+            instance.platform == GamePlatform::Java
+                && !matches!(instance.loader, LoaderKind::Vanilla)
+        })
+        .collect();
+    let cape_game_mod_panel: Element<'_, Message> = if java_cape_instances.is_empty() {
+        container(
+            column![
+                text("ОТРИСОВКА В MINECRAFT JAVA").size(9).color(CYAN),
+                text("Чтобы плащ появился в игре, нужен клиентский мод. Создай Java-сборку с Fabric, Forge, NeoForge или Quilt — GlowstoneCL сможет установить Custom Capes в выбранную сборку.")
+                    .size(9).color(MUTED),
+                primary_button("Перейти к сборкам", Message::Navigate(Page::Instances)),
+                text("Для Horizon нативный рендерер плащей пока не подключён.")
+                    .size(8).color(SUBTLE),
+            ]
+            .spacing(8),
+        )
+        .padding(14)
+        .width(Length::Fill)
+        .style(|_| glass_style(PANEL, EDGE))
+        .into()
+    } else {
+        let mut instance_choices = column![
+            text("ВЫБЕРИ JAVA-СБОРКУ").size(9).color(CYAN),
+            text("Мод устанавливается отдельно в выбранный профиль и не меняет остальные сборки.")
+                .size(8).color(MUTED),
+        ]
+        .spacing(6)
+        .width(Length::Fill);
+        for instance in &java_cape_instances {
+            let active = app.mod_target_instance.as_deref() == Some(instance.id.0.as_str());
+            let label = format!(
+                "{} · {} · {}",
+                instance.name,
+                instance.game_version,
+                loader_label(instance.loader),
+            );
+            instance_choices = instance_choices.push(
+                button(text(label).size(9).color(if active { CYAN } else { TEXT }))
+                    .on_press(Message::SelectCapeGameInstance(instance.id.0.clone()))
+                    .padding([8, 10])
+                    .width(Length::Fill)
+                    .style(move |theme, status| {
+                        let mut style = button::secondary(theme, status);
+                        style.background = Some(if active { CYAN_DARK } else { PANEL_LIGHT }.into());
+                        style.text_color = if active { CYAN } else { TEXT };
+                        style.border = Border::default().rounded(9).width(1)
+                            .color(if active { EDGE_BRIGHT } else { EDGE });
+                        style
+                    }),
+            );
+        }
+        let install_control: Element<'_, Message> = if app.cape_mod_installing {
+            status_chip("УСТАНОВКА CUSTOM CAPES…", CYAN_DARK, CYAN).into()
+        } else {
+            primary_button("Установить Custom Capes в эту сборку", Message::InstallCapeGameMod).into()
+        };
+        container(
+            column![
+                instance_choices,
+                install_control,
+                text("После установки запусти выбранную сборку, открой меню Custom Capes и импортируй скопированный ниже PNG/GIF. Другим игрокам тоже понадобится этот мод, чтобы видеть плащи.")
+                    .size(8).color(SUBTLE),
+            ]
+            .spacing(8),
+        )
+        .padding(14)
+        .width(Length::Fill)
+        .style(|_| glass_style(PANEL, EDGE))
+        .into()
+    };
+
     let cape_preview_panel: Element<'_, Message> =
         if let (Some(skin), Some(texture), Some(frame)) =
             (selected_skin, selected_skin_texture, current_cape_frame)
@@ -5089,6 +5162,7 @@ fn capes_page(app: &App) -> Element<'_, Message> {
     column![
         section_header("GLOWSTONE CAPES", "Собственные плащи для Minecraft Java и Horizon."),
         account_picker,
+        cape_game_mod_panel,
         cape_preview_panel,
         import_panel,
         if let Some(notice) = notice_info {
@@ -5103,7 +5177,7 @@ fn capes_page(app: &App) -> Element<'_, Message> {
         } else {
             Space::new().height(0).into()
         },
-        text("Сейчас плащи хранятся локально в профиле GlowstoneCL. Отображение в самой игре и синхронизация с другими игроками подключаются отдельными Java- и Horizon-модулями следующим этапом.")
+        text("Коллекция GlowstoneCL хранится отдельно по игровым аккаунтам. Для Java используется сторонний клиентский мод Custom Capes; интеграция с Horizon пока не реализована.")
             .size(8).color(SUBTLE),
     ]
     .spacing(12)
