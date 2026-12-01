@@ -1,0 +1,414 @@
+//! Glowstone's account-owned cape collection.
+//!
+//! Cape assets are normalised to 64x32 RGBA PNG frames so Java and Horizon
+//! adapters can consume the same data without depending on the import format.
+use std::io::Cursor;
+use std::num::NonZeroU64;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gif::{ColorOutput, DecodeOptions, MemoryLimit};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::store;
+
+pub const CAPE_WIDTH: u32 = 64;
+pub const CAPE_HEIGHT: u32 = 32;
+const MAX_SOURCE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_FRAMES: usize = 120;
+const MAX_FRAME_BYTES: u64 = (CAPE_WIDTH * CAPE_HEIGHT * 4) as u64;
+const COLLECTION_FILE: &str = "capes.json";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CapeSourceFormat {
+    Png,
+    Gif,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapeEntry {
+    pub id: String,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub frame_count: usize,
+    pub animated: bool,
+    pub source_format: CapeSourceFormat,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CapeCollection {
+    pub capes: Vec<CapeEntry>,
+    pub active_cape_id: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CapeFrame {
+    pub pixels: Arc<Vec<[u8; 4]>>,
+    /// Frame duration in milliseconds, clamped to a safe and useful range.
+    pub duration_ms: u16,
+}
+
+struct DecodedFrame {
+    pixels: Vec<[u8; 4]>,
+    duration_ms: u16,
+}
+
+fn account_directory(account_uuid: &str) -> Result<PathBuf, String> {
+    let account_id = Uuid::parse_str(account_uuid)
+        .map_err(|_| "Некорректный UUID игрового аккаунта для плащей.".to_owned())?;
+    Ok(store::app_data_dir()?.join("capes").join(account_id.to_string()))
+}
+
+fn cape_directory(account_uuid: &str, cape_id: &str) -> Result<PathBuf, String> {
+    let account_id = Uuid::parse_str(account_uuid)
+        .map_err(|_| "Некорректный UUID игрового аккаунта для плащей.".to_owned())?;
+    let cape_id = Uuid::parse_str(cape_id)
+        .map_err(|_| "Некорректный идентификатор плаща.".to_owned())?;
+    Ok(store::app_data_dir()?
+        .join("capes")
+        .join(account_id.to_string())
+        .join(cape_id.to_string()))
+}
+
+fn collection_path(account_uuid: &str) -> Result<PathBuf, String> {
+    Ok(account_directory(account_uuid)?.join(COLLECTION_FILE))
+}
+
+fn clean_cape_name(value: &str) -> Result<String, String> {
+    let name = value.trim();
+    if name.is_empty()
+        || name.chars().count() > 32
+        || name.chars().any(char::is_control)
+    {
+        return Err("Название плаща должно содержать от 1 до 32 обычных символов.".to_owned());
+    }
+    Ok(name.to_owned())
+}
+
+fn save_collection(account_uuid: &str, collection: &CapeCollection) -> Result<(), String> {
+    let directory = account_directory(account_uuid)?;
+    std::fs::create_dir_all(&directory)
+        .map_err(|error| format!("Не удалось создать каталог плащей: {error}"))?;
+    let path = directory.join(COLLECTION_FILE);
+    let temporary = directory.join("capes.json.tmp");
+    let bytes = serde_json::to_vec_pretty(collection)
+        .map_err(|error| format!("Не удалось подготовить список плащей: {error}"))?;
+    std::fs::write(&temporary, bytes)
+        .map_err(|error| format!("Не удалось сохранить список плащей: {error}"))?;
+    if path.exists() {
+        std::fs::remove_file(&path)
+            .map_err(|error| format!("Не удалось заменить список плащей: {error}"))?;
+    }
+    std::fs::rename(&temporary, &path)
+        .map_err(|error| format!("Не удалось завершить сохранение списка плащей: {error}"))
+}
+
+pub fn load_collection(account_uuid: &str) -> Result<CapeCollection, String> {
+    let path = collection_path(account_uuid)?;
+    if !path.exists() {
+        return Ok(CapeCollection::default());
+    }
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("Не удалось прочитать список плащей: {error}"))?;
+    let collection: CapeCollection = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("Список плащей повреждён: {error}"))?;
+
+    if collection.capes.len() > 10_000 {
+        return Err("В списке плащей слишком много записей.".to_owned());
+    }
+    for cape in &collection.capes {
+        Uuid::parse_str(&cape.id)
+            .map_err(|_| "В списке плащей найден некорректный ID.".to_owned())?;
+        if cape.frame_count == 0 || cape.frame_count > MAX_FRAMES
+            || cape.width != CAPE_WIDTH || cape.height != CAPE_HEIGHT
+        {
+            return Err("В списке плащей найдены некорректные данные.".to_owned());
+        }
+    }
+    Ok(collection)
+}
+
+fn decode_png(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String> {
+    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info()
+        .map_err(|error| format!("Не удалось прочитать PNG плаща: {error}"))?;
+    if reader.info().width != CAPE_WIDTH || reader.info().height != CAPE_HEIGHT {
+        return Err("Текстура плаща должна иметь размер ровно 64×32 пикселя.".to_owned());
+    }
+    let mut buffer = vec![0; reader.output_buffer_size()];
+    let output = reader.next_frame(&mut buffer)
+        .map_err(|error| format!("Не удалось декодировать PNG плаща: {error}"))?;
+    if output.width != CAPE_WIDTH || output.height != CAPE_HEIGHT {
+        return Err("Текстура плаща должна иметь размер ровно 64×32 пикселя.".to_owned());
+    }
+
+    let decoded = &buffer[..output.buffer_size()];
+    let mut pixels = Vec::with_capacity((CAPE_WIDTH * CAPE_HEIGHT) as usize);
+    match output.color_type {
+        png::ColorType::Rgba => {
+            for pixel in decoded.chunks_exact(4) {
+                pixels.push([pixel[0], pixel[1], pixel[2], pixel[3]]);
+            }
+        }
+        png::ColorType::Rgb => {
+            for pixel in decoded.chunks_exact(3) {
+                pixels.push([pixel[0], pixel[1], pixel[2], 255]);
+            }
+        }
+        png::ColorType::Grayscale => {
+            for value in decoded {
+                pixels.push([*value, *value, *value, 255]);
+            }
+        }
+        png::ColorType::GrayscaleAlpha => {
+            for pixel in decoded.chunks_exact(2) {
+                pixels.push([pixel[0], pixel[0], pixel[0], pixel[1]]);
+            }
+        }
+        png::ColorType::Indexed => {
+            return Err("Не удалось преобразовать палитровый PNG плаща.".to_owned());
+        }
+    }
+    if pixels.len() != (CAPE_WIDTH * CAPE_HEIGHT) as usize {
+        return Err("PNG плаща содержит некорректное количество пикселей.".to_owned());
+    }
+    Ok(vec![DecodedFrame { pixels, duration_ms: 1000 }])
+}
+
+fn decode_gif(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String> {
+    let mut options = DecodeOptions::new();
+    options.set_color_output(ColorOutput::RGBA);
+    options.set_memory_limit(MemoryLimit::Bytes(
+        NonZeroU64::new(MAX_FRAME_BYTES).expect("cape frame memory limit is non-zero"),
+    ));
+    options.check_frame_consistency(true);
+
+    let mut decoder = options.read_info(Cursor::new(bytes))
+        .map_err(|error| format!("Не удалось открыть GIF плаща: {error}"))?;
+    let width = decoder.width() as u32;
+    let height = decoder.height() as u32;
+    if width != CAPE_WIDTH || height != CAPE_HEIGHT {
+        return Err("Анимированный плащ должен иметь размер кадра ровно 64×32 пикселя.".to_owned());
+    }
+
+    let mut frames = Vec::new();
+    while let Some(frame) = decoder.read_next_frame()
+        .map_err(|error| format!("Не удалось декодировать GIF плаща: {error}"))?
+    {
+        if frames.len() >= MAX_FRAMES {
+            return Err(format!("В GIF слишком много кадров. Максимум: {MAX_FRAMES}."));
+        }
+        if frame.left != 0
+            || frame.top != 0
+            || frame.width as u32 != CAPE_WIDTH
+            || frame.height as u32 != CAPE_HEIGHT
+        {
+            return Err("GIF должен содержать полноразмерные кадры 64×32 без смещений.".to_owned());
+        }
+
+        let bytes = frame.buffer.as_ref();
+        if bytes.len() != (CAPE_WIDTH * CAPE_HEIGHT * 4) as usize {
+            return Err("GIF содержит кадр с некорректным размером.".to_owned());
+        }
+        let pixels = bytes.chunks_exact(4)
+            .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
+            .collect();
+        let duration_ms = if frame.delay == 0 {
+            100
+        } else {
+            (u32::from(frame.delay) * 10).clamp(40, 10_000) as u16
+        };
+        frames.push(DecodedFrame { pixels, duration_ms });
+    }
+
+    if frames.is_empty() {
+        return Err("В GIF не найдено ни одного кадра.".to_owned());
+    }
+    Ok(frames)
+}
+
+fn encode_png(pixels: &[[u8; 4]]) -> Result<Vec<u8>, String> {
+    if pixels.len() != (CAPE_WIDTH * CAPE_HEIGHT) as usize {
+        return Err("Невозможно сохранить кадр плаща с некорректным размером.".to_owned());
+    }
+    let mut bytes = Vec::with_capacity((CAPE_WIDTH * CAPE_HEIGHT * 4) as usize + 128);
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, CAPE_WIDTH, CAPE_HEIGHT);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header()
+            .map_err(|error| format!("Не удалось подготовить PNG плаща: {error}"))?;
+        let flattened: Vec<u8> = pixels.iter().flat_map(|pixel| pixel.iter().copied()).collect();
+        writer.write_image_data(&flattened)
+            .map_err(|error| format!("Не удалось записать PNG плаща: {error}"))?;
+    }
+    Ok(bytes)
+}
+
+fn write_frames(directory: &Path, frames: &[DecodedFrame]) -> Result<(), String> {
+    std::fs::create_dir_all(directory)
+        .map_err(|error| format!("Не удалось создать каталог текстур плаща: {error}"))?;
+    for (index, frame) in frames.iter().enumerate() {
+        let path = directory.join(format!("frame-{index:03}.png"));
+        let temporary = directory.join(format!("frame-{index:03}.png.tmp"));
+        let bytes = encode_png(&frame.pixels)?;
+        std::fs::write(&temporary, bytes)
+            .map_err(|error| format!("Не удалось сохранить кадр плаща: {error}"))?;
+        std::fs::rename(&temporary, &path)
+            .map_err(|error| format!("Не удалось завершить сохранение кадра плаща: {error}"))?;
+    }
+    let durations: Vec<u16> = frames.iter().map(|frame| frame.duration_ms).collect();
+    let duration_bytes = serde_json::to_vec(&durations)
+        .map_err(|error| format!("Не удалось подготовить тайминги анимации: {error}"))?;
+    std::fs::write(directory.join("durations.json"), duration_bytes)
+        .map_err(|error| format!("Не удалось сохранить тайминги анимации: {error}"))?;
+    Ok(())
+}
+
+pub fn import_cape(
+    account_uuid: &str,
+    name: &str,
+    source_bytes: &[u8],
+) -> Result<CapeCollection, String> {
+    let name = clean_cape_name(name)?;
+    // Validate the account before doing potentially expensive image decoding.
+    let _ = account_directory(account_uuid)?;
+    if source_bytes.is_empty() || source_bytes.len() > MAX_SOURCE_BYTES {
+        return Err("Файл плаща должен быть не больше 16 МБ.".to_owned());
+    }
+
+    let (source_format, frames) = if source_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        (CapeSourceFormat::Png, decode_png(source_bytes)?)
+    } else if source_bytes.starts_with(b"GIF87a") || source_bytes.starts_with(b"GIF89a") {
+        (CapeSourceFormat::Gif, decode_gif(source_bytes)?)
+    } else {
+        return Err("Поддерживаются только PNG и анимированные GIF-файлы.".to_owned());
+    };
+
+    let mut collection = load_collection(account_uuid)?;
+    let id = Uuid::new_v4().to_string();
+    let directory = cape_directory(account_uuid, &id)?;
+    if let Err(error) = write_frames(&directory, &frames) {
+        let _ = std::fs::remove_dir_all(&directory);
+        return Err(error);
+    }
+
+    let entry = CapeEntry {
+        id: id.clone(),
+        name,
+        width: CAPE_WIDTH,
+        height: CAPE_HEIGHT,
+        frame_count: frames.len(),
+        animated: frames.len() > 1,
+        source_format,
+    };
+    collection.capes.push(entry);
+    if collection.active_cape_id.is_none() {
+        collection.active_cape_id = Some(id);
+    }
+    if let Err(error) = save_collection(account_uuid, &collection) {
+        let _ = std::fs::remove_dir_all(&directory);
+        return Err(error);
+    }
+    Ok(collection)
+}
+
+pub fn load_frames(account_uuid: &str, cape_id: &str) -> Result<Vec<CapeFrame>, String> {
+    let collection = load_collection(account_uuid)?;
+    let cape = collection.capes.iter()
+        .find(|cape| cape.id == cape_id)
+        .ok_or_else(|| "Плащ не найден в гардеробе аккаунта.".to_owned())?;
+    let directory = cape_directory(account_uuid, cape_id)?;
+    let duration_bytes = std::fs::read(directory.join("durations.json")).ok();
+    let durations: Vec<u16> = duration_bytes
+        .as_deref()
+        .and_then(|bytes| serde_json::from_slice(bytes).ok())
+        .unwrap_or_default();
+
+    let mut frames = Vec::with_capacity(cape.frame_count);
+    for index in 0..cape.frame_count {
+        let path = directory.join(format!("frame-{index:03}.png"));
+        let bytes = std::fs::read(&path)
+            .map_err(|error| format!("Не удалось прочитать кадр плаща: {error}"))?;
+        let frame = decode_png(&bytes)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| "Не удалось декодировать кадр плаща.".to_owned())?;
+        frames.push(CapeFrame {
+            pixels: Arc::new(frame.pixels),
+            duration_ms: durations.get(index).copied().unwrap_or(100).clamp(40, 10_000),
+        });
+    }
+    Ok(frames)
+}
+
+pub fn set_active_cape(account_uuid: &str, cape_id: &str) -> Result<CapeCollection, String> {
+    let mut collection = load_collection(account_uuid)?;
+    if !collection.capes.iter().any(|cape| cape.id == cape_id) {
+        return Err("Плащ не найден в этом аккаунте.".to_owned());
+    }
+    let directory = cape_directory(account_uuid, cape_id)?;
+    if !directory.join("frame-000.png").is_file() {
+        return Err("Файл активного плаща отсутствует. Импортируй его заново.".to_owned());
+    }
+    collection.active_cape_id = Some(cape_id.to_owned());
+    save_collection(account_uuid, &collection)?;
+    Ok(collection)
+}
+
+pub fn delete_cape(account_uuid: &str, cape_id: &str) -> Result<CapeCollection, String> {
+    let mut collection = load_collection(account_uuid)?;
+    let Some(index) = collection.capes.iter().position(|cape| cape.id == cape_id) else {
+        return Err("Плащ уже удалён или не найден.".to_owned());
+    };
+    let directory = cape_directory(account_uuid, cape_id)?;
+    collection.capes.remove(index);
+    if collection.active_cape_id.as_deref() == Some(cape_id) {
+        collection.active_cape_id = collection.capes.first().map(|cape| cape.id.clone());
+    }
+    save_collection(account_uuid, &collection)?;
+    if directory.exists() {
+        // A leftover asset directory is harmless; keep collection state consistent.
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+    Ok(collection)
+}
+
+pub fn active_cape_directory(account_uuid: &str) -> Result<Option<PathBuf>, String> {
+    let collection = load_collection(account_uuid)?;
+    let Some(active_id) = collection.active_cape_id.as_deref() else {
+        return Ok(None);
+    };
+    let cape = collection.capes.iter()
+        .find(|cape| cape.id == active_id)
+        .ok_or_else(|| "Активный плащ отсутствует в коллекции аккаунта.".to_owned())?;
+    let directory = cape_directory(account_uuid, &cape.id)?;
+    if !directory.join("frame-000.png").is_file() {
+        return Err("Файлы активного плаща отсутствуют. Импортируй его заново.".to_owned());
+    }
+    Ok(Some(directory))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_invalid_cape_names() {
+        assert!(clean_cape_name("").is_err());
+        assert!(clean_cape_name("  \n  ").is_err());
+        assert!(clean_cape_name(&"x".repeat(33)).is_err());
+        assert!(clean_cape_name("Glowstone").is_ok());
+    }
+
+    #[test]
+    fn rejects_paths_that_are_not_uuids() {
+        assert!(account_directory("../outside").is_err());
+        assert!(cape_directory("123e4567-e89b-12d3-a456-426614174000", "../outside").is_err());
+    }
+}
