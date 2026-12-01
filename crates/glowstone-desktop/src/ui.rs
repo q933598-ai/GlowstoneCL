@@ -687,6 +687,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             }
             if page == Page::Capes {
                 ensure_wardrobe_account(app);
+                refresh_wardrobe(app);
                 refresh_capes(app);
             }
             if page == Page::Instances && app.version_platform != Some(app.platform.into()) {
