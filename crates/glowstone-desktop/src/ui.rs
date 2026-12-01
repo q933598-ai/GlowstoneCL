@@ -695,6 +695,22 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 ensure_wardrobe_account(app);
                 refresh_wardrobe(app);
                 refresh_capes(app);
+                let cape_target_valid = app.mod_target_instance.as_ref().is_some_and(|id| {
+                    app.data.instances.iter().any(|instance| {
+                        instance.id.0 == *id
+                            && instance.platform == GamePlatform::Java
+                            && !matches!(instance.loader, LoaderKind::Vanilla)
+                    })
+                });
+                if !cape_target_valid {
+                    app.mod_target_instance = app.data.instances.iter()
+                        .rev()
+                        .find(|instance| {
+                            instance.platform == GamePlatform::Java
+                                && !matches!(instance.loader, LoaderKind::Vanilla)
+                        })
+                        .map(|instance| instance.id.0.clone());
+                }
             }
             if page == Page::Instances && app.version_platform != Some(app.platform.into()) {
                 let platform = app.platform.into();
