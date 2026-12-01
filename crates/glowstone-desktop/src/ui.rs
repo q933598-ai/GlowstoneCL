@@ -1800,6 +1800,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                         app.capes_entries = collection.capes;
                         app.capes_active_id = collection.active_cape_id;
                         app.cape_name.clear();
+                        refresh_cape_preview(app);
                         let frames = imported_cape.as_ref()
                             .map(|cape| cape.frame_count)
                             .unwrap_or(1);
@@ -1820,6 +1821,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
         Message::SelectCape(id) => {
             if app.capes_entries.iter().any(|cape| cape.id == id) {
                 app.capes_selected_id = Some(id);
+                refresh_cape_preview(app);
             }
         }
         Message::ActivateCape(id) => {
@@ -1830,6 +1832,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                         app.capes_entries = collection.capes;
                         app.capes_active_id = collection.active_cape_id;
                         app.capes_selected_id = Some(id);
+                        refresh_cape_preview(app);
                         app.notice = Some("Плащ выбран для этого игрового аккаунта.".into());
                     }
                     Err(error) => app.notice = Some(error),
@@ -1847,6 +1850,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                             app.capes_selected_id = app.capes_active_id.clone()
                                 .or_else(|| app.capes_entries.first().map(|cape| cape.id.clone()));
                         }
+                        refresh_cape_preview(app);
                         app.notice = Some("Плащ удалён из локального гардероба.".into());
                     }
                     Err(error) => app.notice = Some(error),
@@ -2477,6 +2481,12 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
         Message::WardrobeAnimationTick => {
             app.wardrobe_walk_phase = (app.wardrobe_walk_phase + 0.24)
                 .rem_euclid(std::f32::consts::TAU);
+            if app.page == Page::Capes && !app.cape_preview_frames.is_empty() {
+                app.cape_preview_angle = (app.cape_preview_angle + 0.045)
+                    .rem_euclid(std::f32::consts::TAU);
+                app.cape_preview_frame_index = (app.cape_preview_frame_index + 1)
+                    % app.cape_preview_frames.len();
+            }
         }
         Message::UiAnimationTick => {
             app.page_transition_alpha = (app.page_transition_alpha - 0.03).max(0.0);
@@ -2538,6 +2548,19 @@ pub fn subscription(app: &App) -> iced::Subscription<Message> {
     {
         subscriptions.push(
             iced::time::every(std::time::Duration::from_millis(110))
+                .map(|_| Message::WardrobeAnimationTick),
+        );
+    } else if app.data.settings.animations_enabled
+        && app.page == Page::Capes
+        && !app.cape_preview_frames.is_empty()
+    {
+        let frame_duration = app.cape_preview_frames
+            .get(app.cape_preview_frame_index)
+            .map(|frame| u64::from(frame.duration_ms))
+            .unwrap_or(110)
+            .clamp(40, 10_000);
+        subscriptions.push(
+            iced::time::every(std::time::Duration::from_millis(frame_duration))
                 .map(|_| Message::WardrobeAnimationTick),
         );
     }
