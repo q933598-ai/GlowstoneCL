@@ -1864,6 +1864,78 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 }
             }
         }
+        Message::CopyCapeSourcePath => {
+            let account_uuid = wardrobe_account(app).map(|account| account.uuid.clone());
+            let Some(account_uuid) = account_uuid else {
+                app.notice = Some("Сначала выбери игровой аккаунт.".into());
+                return iced::Task::none();
+            };
+            let Some(cape_id) = app.capes_selected_id.as_deref() else {
+                app.notice = Some("Сначала выбери плащ.".into());
+                return iced::Task::none();
+            };
+            match capes::source_file_path(&account_uuid, cape_id) {
+                Ok(path) => {
+                    app.notice = Some("Путь к исходному PNG/GIF скопирован. Его можно выбрать в меню импорта мода Custom Capes.".into());
+                    return iced::clipboard::write::<Message>(path.display().to_string());
+                }
+                Err(error) => app.notice = Some(error),
+            }
+        }
+        Message::SelectCapeGameInstance(id) => {
+            if app.data.instances.iter().any(|instance| {
+                instance.id.0 == id
+                    && instance.platform == GamePlatform::Java
+                    && !matches!(instance.loader, LoaderKind::Vanilla)
+            }) {
+                app.mod_target_instance = Some(id);
+            }
+        }
+        Message::InstallCapeGameMod => {
+            if app.cape_mod_installing {
+                app.notice = Some("Установка Custom Capes уже выполняется.".into());
+                return iced::Task::none();
+            }
+            let Some(target_id) = app.mod_target_instance.clone().filter(|id| {
+                app.data.instances.iter().any(|instance| {
+                    instance.id.0 == *id
+                        && instance.platform == GamePlatform::Java
+                        && !matches!(instance.loader, LoaderKind::Vanilla)
+                })
+            }) else {
+                app.notice = Some("Для Custom Capes нужна Java-сборка с Fabric, Forge, NeoForge или Quilt. Выбери такую сборку ниже.".into());
+                return iced::Task::none();
+            };
+            let Some(instance) = app.data.instances.iter()
+                .find(|instance| instance.id.0 == target_id)
+                .cloned()
+            else {
+                app.notice = Some("Выбранная Java-сборка не найдена.".into());
+                return iced::Task::none();
+            };
+            app.cape_mod_installing = true;
+            app.notice = Some(format!("Устанавливаю Custom Capes в «{}»…", instance.name));
+            return iced::Task::perform(
+                mods::install(instance, "ocbOUiHH".to_owned()),
+                move |result| Message::CapeGameModInstallFinished(target_id, result),
+            );
+        }
+        Message::CapeGameModInstallFinished(target_id, result) => {
+            app.cape_mod_installing = false;
+            if app.mod_target_instance.as_deref() == Some(target_id.as_str()) {
+                match result {
+                    Ok(installed) => {
+                        app.installed_mods = installed;
+                        app.notice = Some("Custom Capes установлен. После перезапуска Java-сборки открой меню мода и импортируй скопированный GIF/PNG. Для обмена плащами другим игрокам тоже нужен этот мод.".into());
+                        return iced::Task::perform(
+                            mods::local_files_async(target_id.clone()),
+                            move |result| Message::LocalModFilesLoaded(target_id, result),
+                        );
+                    }
+                    Err(error) => app.notice = Some(format!("Не удалось установить Custom Capes: {error}")),
+                }
+            }
+        }
         Message::SkinNameChanged(value) => app.skin_name = value,
         Message::RenameNameChanged(value) => app.rename_skin_name = value,
         Message::SkinModelChanged(model) => app.skin_model = model,
