@@ -16,7 +16,7 @@ import java.util.List;
 public final class GlowstoneMenuScreen extends Screen {
     private static final int PREFERRED_PANEL_WIDTH = 360;
     private static final int PREFERRED_PANEL_HEIGHT = 228;
-    private static final int ROW_HEIGHT = 25;
+    private static final int ROW_HEIGHT = 20;
 
     private String selectedModuleId = "brand_hud";
 
@@ -74,20 +74,20 @@ public final class GlowstoneMenuScreen extends Screen {
             }
 
             boolean selected = module.id().equals(selectedModuleId);
-            graphics.fill(leftX, rowY, leftX + leftWidth, rowY + ROW_HEIGHT - 2,
+            graphics.fill(leftX, rowY, leftX + leftWidth, rowY + ROW_HEIGHT - 1,
                 selected ? 0xFF2C3949 : 0xFF202833);
-            graphics.fill(leftX, rowY, leftX + 2, rowY + ROW_HEIGHT - 2,
+            graphics.fill(leftX, rowY, leftX + 2, rowY + ROW_HEIGHT - 1,
                 selected ? 0xFFFFC56E : 0xFF455264);
 
             String moduleName = fitText(module.displayName(), font, leftWidth - 52);
-            graphics.drawString(font, Component.literal(moduleName), leftX + 8, rowY + 8,
+            graphics.drawString(font, Component.literal(moduleName), leftX + 8, rowY + 6,
                 selected ? 0xFFFFFFFF : 0xFFE2E8F0, true);
 
             int badgeLeft = leftX + leftWidth - 37;
-            graphics.fill(badgeLeft, rowY + 5, badgeLeft + 31, rowY + 19,
+            graphics.fill(badgeLeft, rowY + 3, badgeLeft + 31, rowY + 17,
                 module.isEnabled() ? 0xFF286044 : 0xFF663A40);
             graphics.drawString(font, module.isEnabled() ? "ON" : "OFF",
-                badgeLeft + 8, rowY + 8, 0xFFFFFFFF, true);
+                badgeLeft + 8, rowY + 6, 0xFFFFFFFF, true);
         }
 
         ClientModule selected = selectedModule(modules);
@@ -121,7 +121,9 @@ public final class GlowstoneMenuScreen extends Screen {
 
                 graphics.fill(rightX, rowY, rightX + rightWidth, rowY + 22, 0xFF202833);
                 String settingName = fitText(setting.displayName(), font, Math.max(1, rightWidth - 66));
-                String value = String.valueOf(setting.value());
+                String value = setting.id().equals("highlight_color")
+                    ? ai.glowstone.client.feature.AppleSkinHudFeature.colorName((Integer) setting.value())
+                    : String.valueOf(setting.value());
                 String fittedValue = fitText(value, font, Math.max(1, rightWidth - font.width(settingName) - 22));
                 graphics.drawString(font, Component.literal(settingName), rightX + 7, rowY + 7, 0xFFE2E8F0, true);
                 graphics.drawString(font, Component.literal(fittedValue),
@@ -170,7 +172,7 @@ public final class GlowstoneMenuScreen extends Screen {
             if (rowY + ROW_HEIGHT > panelBottom - 22) {
                 break;
             }
-            if (inside(mouseX, mouseY, leftX, rowY, leftX + leftWidth, rowY + ROW_HEIGHT - 2)) {
+            if (inside(mouseX, mouseY, leftX, rowY, leftX + leftWidth, rowY + ROW_HEIGHT - 1)) {
                 selectedModuleId = module.id();
                 if (mouseX >= leftX + leftWidth - 40) {
                     module.setEnabled(!module.isEnabled());
@@ -245,7 +247,7 @@ public final class GlowstoneMenuScreen extends Screen {
             setBoolean(setting, !((Boolean) current));
         } else if (current instanceof Integer) {
             int value = (Integer) current;
-            int next = value >= 100 ? 0 : Math.min(100, value + 10);
+            int next = setting.id().equals("highlight_color") ? (value + 1) % 6 : (value >= 100 ? 0 : Math.min(100, value + 10));
             setInteger(setting, next);
         }
     }

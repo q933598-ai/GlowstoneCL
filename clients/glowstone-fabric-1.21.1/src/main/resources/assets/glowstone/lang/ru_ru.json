@@ -1,5 +1,7 @@
 {
   "category.glowstone": "Glowstone Client",
   "key.glowstone.open_menu": "Открыть ClickGUI",
-  "key.glowstone.hud_editor": "Открыть редактор HUD"
+  "key.glowstone.hud_editor": "Открыть редактор HUD",
+  "key.glowstone.waypoints": "Открыть точки",
+  "key.glowstone.add_waypoint": "Сохранить точку здесь"
 }

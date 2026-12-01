@@ -1,5 +1,7 @@
 {
   "category.glowstone": "Glowstone Client",
   "key.glowstone.open_menu": "Open ClickGUI",
-  "key.glowstone.hud_editor": "Open HUD Editor"
+  "key.glowstone.hud_editor": "Open HUD Editor",
+  "key.glowstone.waypoints": "Open Waypoints",
+  "key.glowstone.add_waypoint": "Save Waypoint Here"
 }
