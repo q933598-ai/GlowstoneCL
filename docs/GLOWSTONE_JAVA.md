@@ -49,3 +49,29 @@ This commit introduces the independent client-distribution domain model, backwar
 compatible profile persistence, and an explicit client-aware profile constructor.
 It does **not** yet install or launch Glowstone's in-game client modules. That requires
 the Java-side client and version adapters to be implemented and packaged in a later step.
+
+
+## First version adapter: Fabric / Minecraft 1.21.1
+
+The initial Java module lives in `clients/glowstone-fabric-1.21.1/`. It is a standalone
+Gradle/Loom project using Mojang mappings, Java 21 bytecode, Fabric Loader and Fabric
+API. Its first in-game feature is a minimal Glowstone brand HUD marker, registered
+through the client feature registry.
+
+This is a development baseline, not broad version support. The adapter currently
+targets only Minecraft 1.21.1 with Fabric. It does not yet support Vanilla-only
+launches, Forge, NeoForge, Quilt or other Minecraft versions.
+
+The separate `.github/workflows/glowstone-java.yml` workflow builds the remapped JAR
+and uploads it as a short-lived GitHub Actions artifact for development testing.
+
+## Remaining integration work
+
+- Add a version-adapter manifest describing supported Minecraft versions, loaders,
+  artifact URLs and SHA-256 digests.
+- Publish signed/release client artifacts and let GlowstoneCL download them safely.
+- Install the client into the selected profile without changing Mojang shared files.
+- Pass the active Glowstone feature configuration to the game.
+- Add a settings screen, keybinds, persisted feature state and more client modules.
+- Implement and test separate adapters for older Minecraft generations and for other
+  supported mod loaders.
