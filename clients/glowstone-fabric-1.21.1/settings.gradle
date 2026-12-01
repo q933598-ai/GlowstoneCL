@@ -8,4 +8,6 @@ pluginManagement {
     }
 }
 
+includeBuild("../glowstone-core")
+
 rootProject.name = "glowstone-client-fabric-1.21.1"

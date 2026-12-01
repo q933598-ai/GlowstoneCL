@@ -1,5 +1,6 @@
 package ai.glowstone.client.feature;
 
+import ai.glowstone.core.feature.ClientFeature;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.Minecraft;
 

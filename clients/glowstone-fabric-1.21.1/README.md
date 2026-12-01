@@ -1,9 +1,9 @@
 # Glowstone Client — Fabric 1.21.1 adapter
 
 This is the first in-game adapter for Glowstone Java. It targets Minecraft **1.21.1**
-using Fabric Loader and Fabric API. It is intentionally isolated from GlowstoneCL's
-Rust launcher so the shared client feature layer can later gain separate adapters for
-other Minecraft version families and loaders.
+using Fabric Loader and Fabric API. It depends on `../glowstone-core`, a Minecraft- and
+loader-independent Java library that contains the shared feature lifecycle and registry.
+The adapter only bridges that shared API to Minecraft 1.21.1 and Fabric.
 
 ## Current baseline
 

@@ -14,6 +14,8 @@ repositories {
 }
 
 dependencies {
+    implementation "ai.glowstone:glowstone-core:0.1.0"
+
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"

@@ -3,6 +3,7 @@ name: Glowstone Java client
 on:
   push:
     paths:
+      - "clients/glowstone-core/**"
       - "clients/glowstone-fabric-1.21.1/**"
       - ".github/workflows/glowstone-java.yml"
   pull_request:

@@ -113,7 +113,8 @@ A custom Microsoft Application (client) ID is optional. GlowstoneCL uses CrustCo
 
 - `crates/glowstone-core` — shared game and loader domain types.
 - `crates/glowstone-desktop` — native Iced launcher, local storage, authentication and game backends.
-- `clients/glowstone-fabric-1.21.1` — first Java client adapter and in-game feature registry (development baseline).
+- `clients/glowstone-core` — shared Java client core and platform-independent feature API (Java 8 bytecode baseline).
+- `clients/glowstone-fabric-1.21.1` — first Minecraft version/loader adapter, bridging Glowstone Core to Fabric on 1.21.1.
 - `docs/ARCHITECTURE.md` — runtime and security boundaries.
 - `docs/LINUX.md` — Wayland/X11 support and build dependencies.
 - `docs/ACCOUNTS.md` — Microsoft app registration and account notes.

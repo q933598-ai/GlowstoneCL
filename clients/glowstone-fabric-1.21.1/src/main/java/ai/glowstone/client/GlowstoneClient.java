@@ -1,7 +1,7 @@
 package ai.glowstone.client;
 
 import ai.glowstone.client.feature.BrandHudFeature;
-import ai.glowstone.client.feature.FeatureRegistry;
+import ai.glowstone.core.feature.FeatureRegistry;
 import net.fabricmc.api.ClientModInitializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
