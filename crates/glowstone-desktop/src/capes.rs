@@ -327,6 +327,14 @@ pub fn import_cape(
         let _ = std::fs::remove_dir_all(&directory);
         return Err(error);
     }
+    let source_extension = match source_format {
+        CapeSourceFormat::Png => "png",
+        CapeSourceFormat::Gif => "gif",
+    };
+    if let Err(error) = std::fs::write(directory.join(format!("source.{source_extension}")), source_bytes) {
+        let _ = std::fs::remove_dir_all(&directory);
+        return Err(format!("Не удалось сохранить исходный файл плаща: {error}"));
+    }
 
     let entry = CapeEntry {
         id: id.clone(),
@@ -380,6 +388,25 @@ pub fn load_frames(account_uuid: &str, cape_id: &str) -> Result<Vec<CapeFrame>, 
         });
     }
     Ok(frames)
+}
+
+/// Returns the original PNG/GIF file so the user can import the same
+/// texture into a compatible in-game cape mod.
+pub fn source_file_path(account_uuid: &str, cape_id: &str) -> Result<PathBuf, String> {
+    let collection = load_collection(account_uuid)?;
+    let cape = collection.capes.iter()
+        .find(|cape| cape.id == cape_id)
+        .ok_or_else(|| "Плащ не найден в гардеробе аккаунта.".to_owned())?;
+    let directory = cape_directory(account_uuid, cape_id)?;
+    let extension = match cape.source_format {
+        CapeSourceFormat::Png => "png",
+        CapeSourceFormat::Gif => "gif",
+    };
+    let path = directory.join(format!("source.{extension}"));
+    if !path.is_file() {
+        return Err("Исходный файл этого плаща отсутствует. Импортируй PNG/GIF заново, чтобы подготовить файл для игрового мода.".to_owned());
+    }
+    Ok(path)
 }
 
 pub fn set_active_cape(account_uuid: &str, cape_id: &str) -> Result<CapeCollection, String> {
