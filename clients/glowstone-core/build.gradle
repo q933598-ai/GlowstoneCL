@@ -5,6 +5,14 @@ plugins {
 group = "ai.glowstone"
 version = "0.1.0"
 
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation "junit:junit:4.13.2"
+}
+
 java {
     sourceCompatibility = JavaVersion.VERSION_1_8
     targetCompatibility = JavaVersion.VERSION_1_8
@@ -13,4 +21,8 @@ java {
 tasks.withType(JavaCompile).configureEach {
     options.release = 8
     options.encoding = "UTF-8"
+}
+
+tasks.withType(Test).configureEach {
+    useJUnit()
 }

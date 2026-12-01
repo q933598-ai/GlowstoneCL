@@ -44,6 +44,19 @@ public final class FeatureRegistry {
         return Collections.unmodifiableList(snapshot);
     }
 
+    /**
+     * Returns all user-facing modules in registration order.
+     */
+    public synchronized List<ClientModule> modules() {
+        List<ClientModule> snapshot = new ArrayList<ClientModule>();
+        for (ClientFeature feature : features.values()) {
+            if (feature instanceof ClientModule) {
+                snapshot.add((ClientModule) feature);
+            }
+        }
+        return Collections.unmodifiableList(snapshot);
+    }
+
     public synchronized int size() {
         return features.size();
     }

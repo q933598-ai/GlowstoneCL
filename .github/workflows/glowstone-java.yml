@@ -8,6 +8,7 @@ on:
       - ".github/workflows/glowstone-java.yml"
   pull_request:
     paths:
+      - "clients/glowstone-core/**"
       - "clients/glowstone-fabric-1.21.1/**"
       - ".github/workflows/glowstone-java.yml"
   workflow_dispatch:
@@ -26,6 +27,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.7.1"
+
+      - name: Test Glowstone Core
+        run: gradle --no-daemon -p clients/glowstone-core clean test jar
 
       - name: Build Glowstone Client
         run: gradle --no-daemon -p clients/glowstone-fabric-1.21.1 clean build
