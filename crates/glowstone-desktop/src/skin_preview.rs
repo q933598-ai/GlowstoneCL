@@ -287,8 +287,7 @@ fn add_cape(
 ) {
     if cape.width < 64
         || cape.height < 32
-        || cape.width % 64 != 0
-        || cape.height % 32 != 0
+        || u64::from(cape.width) != u64::from(cape.height) * 2
         || cape.pixels.len() < cape.width as usize * cape.height as usize
     {
         return;
@@ -324,18 +323,16 @@ fn add_cape(
     // Attach the cloth just behind the torso and add a subtle bend toward
     // the hem. A small depth keeps the two textured sides visible when the
     // model rotates through a full turn.
-    let hem_sway = walk_phase.sin() * 0.12;
-    let hem_billlow = walk_phase.cos() * 0.08;
-    let min = Vec3 { x: -5.0, y: 8.0, z: -3.0 - hem_billlow };
-    let max = Vec3 { x: 5.0, y: 24.0, z: -2.2 };
-    let mut cloth_texture = texture;
+    let cloth_sway = walk_phase.sin() * 0.10;
+    let cloth_billow = walk_phase.cos() * 0.08;
+    let min = Vec3 { x: -5.0, y: 8.0, z: -3.0 - cloth_billow };
+    let max = Vec3 { x: 5.0, y: 24.0, z: -2.2 - cloth_sway * 0.2 };
 
-    // Apply the hem movement to the cuboid's rear edge by keeping the
-    // cape geometry slightly angled instead of drawing a flat billboard.
-    // The animated GIF frame and the model rotation are handled separately.
+    // The slight depth change gives the cloth a restrained swing while the
+    // model rotates. GIF timing is independent and still follows each frame.
     add_cube(
         tiles,
-        &cloth_texture,
+        &texture,
         yaw,
         scale,
         center,
@@ -345,10 +342,6 @@ fn add_cape(
         (10, 16),
         false,
     );
-
-    // Keep this binding mutable-free for future cloth deformation work.
-    cloth_texture.clear();
-    let _ = hem_sway;
 }
 
 fn add_front_face(
