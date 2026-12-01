@@ -23,6 +23,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::Command as TokioCommand;
 
 use crate::auth;
+use crate::capes;
 use crate::store::{self, AccountKind, AccountProfile, SkinModel};
 use glowstone_core::{GameInstance, GamePlatform, LoaderKind};
 
@@ -311,6 +312,11 @@ pub async fn launch_instance(
     } else {
         None
     };
+    let active_offline_cape = if account.kind == AccountKind::Offline {
+        capes::active_cape_png_path(&account.uuid)?
+    } else {
+        None
+    };
 
     if account.kind == AccountKind::Microsoft
         && !matches!(
@@ -337,7 +343,7 @@ pub async fn launch_instance(
                         .to_owned(),
                 );
             }
-            launch_horizon(instance, data_root, instance_dir, game_account, HorizonFlavor::Official, None, log).await
+            launch_horizon(instance, data_root, instance_dir, game_account, HorizonFlavor::Official, None, None, log).await
         }
         GamePlatform::HorizonOffline => {
             if account.kind != AccountKind::Offline {
@@ -346,7 +352,7 @@ pub async fn launch_instance(
                         .to_owned(),
                 );
             }
-            launch_horizon(instance, data_root, instance_dir, game_account, HorizonFlavor::Offline, active_offline_skin, log).await
+            launch_horizon(instance, data_root, instance_dir, game_account, HorizonFlavor::Offline, active_offline_skin, active_offline_cape, log).await
         }
     }
 }
@@ -904,6 +910,7 @@ async fn launch_horizon(
     account: GameAccount,
     flavor: HorizonFlavor,
     offline_skin: Option<(PathBuf, SkinModel)>,
+    offline_cape: Option<PathBuf>,
     log: LaunchLog,
 ) -> Result<LaunchOutcome, String> {
     push_launch_log(&log, "Проверка Horizon runtime и подписи релиза…");
@@ -1031,7 +1038,7 @@ async fn launch_horizon(
             .map_err(|error| format!("Не удалось сохранить offline-ник Horizon: {error}"))?;
     }
     push_launch_log(&log, "Запуск процесса Horizon…");
-    launch_horizon_client(&build, &instance.id.0, &instance_dir, &account, offline_skin, log).await
+    launch_horizon_client(&build, &instance.id.0, &instance_dir, &account, offline_skin, offline_cape, log).await
         .map(|exit_code| LaunchOutcome {
             instance_id: instance.id.0,
             platform,
@@ -1772,6 +1779,7 @@ async fn launch_horizon_client(
     game_dir: &Path,
     account: &GameAccount,
     offline_skin: Option<(PathBuf, SkinModel)>,
+    offline_cape: Option<PathBuf>,
     log: LaunchLog,
 ) -> Result<Option<i32>, String> {
     let api = query_launch_api(&build.client(), &build.directory).await?;
@@ -1834,6 +1842,10 @@ async fn launch_horizon_client(
                         SkinModel::Slim => "slim",
                     },
                 );
+        }
+        if let Some(cape_path) = offline_cape {
+            command.env("HORIZON_OFFLINE_CAPE", cape_path);
+            push_launch_log(&log, "Активный плащ передан в Horizon Offline через HORIZON_OFFLINE_CAPE.");
         }
     }
 
