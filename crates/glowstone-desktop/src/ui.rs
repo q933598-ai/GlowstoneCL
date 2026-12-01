@@ -4958,6 +4958,82 @@ fn capes_page(app: &App) -> Element<'_, Message> {
         .into()
     };
 
+    let horizon_offline_available = app.data.instances.iter()
+        .any(|instance| instance.platform == GamePlatform::HorizonOffline);
+    let selected_account_is_offline = wardrobe_account(app)
+        .is_some_and(|account| account.kind == AccountKind::Offline);
+
+    let horizon_cape_panel: Element<'_, Message> = if !horizon_offline_available {
+        container(
+            column![
+                text("ОТРИСОВКА В HORIZON OFFLINE").size(9).color(CYAN),
+                text("GlowstoneCL передаёт активный PNG-плащ в нативный рендерер Horizon Offline. Создай сборку Horizon Offline, чтобы использовать эту функцию.")
+                    .size(9).color(MUTED),
+                primary_button("Перейти к сборкам", Message::Navigate(Page::Instances)),
+            ]
+            .spacing(8),
+        )
+        .padding(14)
+        .width(Length::Fill)
+        .style(|_| glass_style(PANEL, EDGE))
+        .into()
+    } else if !selected_account_is_offline {
+        container(
+            column![
+                text("ОТРИСОВКА В HORIZON OFFLINE").size(9).color(CYAN),
+                text("Horizon Offline использует локальный offline-аккаунт. Выбери такой аккаунт в переключателе выше — тогда активный плащ будет передан игре при запуске.")
+                    .size(9).color(MUTED),
+                primary_button("Перейти к аккаунтам", Message::Navigate(Page::Accounts)),
+            ]
+            .spacing(8),
+        )
+        .padding(14)
+        .width(Length::Fill)
+        .style(|_| glass_style(PANEL, EDGE))
+        .into()
+    } else if app.capes_active_id.is_none() {
+        let activate_selected: Element<'_, Message> = if let Some(id) = app.capes_selected_id.clone() {
+            primary_button("Надеть выбранный плащ", Message::ActivateCape(id)).into()
+        } else {
+            Space::new().height(0).into()
+        };
+        container(
+            column![
+                text("ОТРИСОВКА В HORIZON OFFLINE").size(9).color(CYAN),
+                text("Сначала выбери плащ в коллекции и сделай его активным кнопкой «Надеть».")
+                    .size(9).color(MUTED),
+                activate_selected,
+            ]
+            .spacing(8),
+        )
+        .padding(14)
+        .width(Length::Fill)
+        .style(|_| glass_style(PANEL, EDGE))
+        .into()
+    } else {
+        container(
+            column![
+                row![
+                    text("HORIZON OFFLINE · НАТИВНЫЙ РЕНДЕРЕР").size(9).color(CYAN),
+                    Space::new().width(Length::Fill),
+                    status_chip("АКТИВНЫЙ ПЛАЩ ПОДКЛЮЧЁН", CYAN_DARK, CYAN),
+                ]
+                .align_y(Alignment::Center),
+                text("При запуске Horizon Offline GlowstoneCL готовит стандартный PNG 64×32 и передаёт его через HORIZON_OFFLINE_CAPE. Horizon сам рисует плащ на персонаже со своей физикой, наклоном и колыханием.")
+                    .size(9).color(TEXT),
+                text("Ограничение: Horizon сейчас получает первый кадр GIF как статичный PNG. Для анимации используй Java Custom Capes. Проверь, что в настройках игры включено отображение плаща (Skin Customization → Cape).")
+                    .size(8).color(MUTED),
+                text("Пока это локальный плащ offline-профиля: другие игроки не получают его автоматически.")
+                    .size(8).color(SUBTLE),
+            ]
+            .spacing(8),
+        )
+        .padding(14)
+        .width(Length::Fill)
+        .style(|_| glass_style(CYAN_DARK, EDGE_BRIGHT))
+        .into()
+    };
+
     let cape_preview_panel: Element<'_, Message> =
         if let (Some(skin), Some(texture), Some(frame)) =
             (selected_skin, selected_skin_texture, current_cape_frame)
@@ -5175,6 +5251,7 @@ fn capes_page(app: &App) -> Element<'_, Message> {
         section_header("GLOWSTONE CAPES", "Собственные плащи для Minecraft Java и Horizon."),
         account_picker,
         cape_game_mod_panel,
+        horizon_cape_panel,
         cape_preview_panel,
         import_panel,
         if let Some(notice) = notice_info {
@@ -5189,7 +5266,7 @@ fn capes_page(app: &App) -> Element<'_, Message> {
         } else {
             Space::new().height(0).into()
         },
-        text("Коллекция GlowstoneCL хранится отдельно по игровым аккаунтам. Для Java используется сторонний клиентский мод Custom Capes; интеграция с Horizon пока не реализована.")
+        text("Java: клиентский Custom Capes (анимация и обмен между пользователями мода). Horizon Offline: встроенный рендерер (пока только первый кадр GIF, без автоматической синхронизации с другими игроками). Официальный Horizon с Microsoft-профилем пока не принимает локальный плащ GlowstoneCL.")
             .size(8).color(SUBTLE),
     ]
     .spacing(12)
