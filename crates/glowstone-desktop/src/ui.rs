@@ -1756,8 +1756,10 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                     } else {
                         requested_name.trim().to_owned()
                     };
+                    let import_account_uuid = account_uuid.clone();
+                    let import_name = name.clone();
                     return iced::Task::perform(
-                        async move { capes::import_cape(&account_uuid, &name, &bytes) },
+                        async move { capes::import_cape(&import_account_uuid, &import_name, &bytes) },
                         move |result| Message::CapeImportFinished {
                             account_uuid,
                             name,
@@ -4817,6 +4819,7 @@ fn capes_page(app: &App) -> Element<'_, Message> {
             .padding(12)
             .width(Length::Fill)
             .style(|_| glass_style(PANEL_LIGHT, EDGE))
+            .into()
         });
 
     column![
