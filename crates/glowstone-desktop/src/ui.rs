@@ -4790,7 +4790,7 @@ fn capes_page(app: &App) -> Element<'_, Message> {
         }
     }
 
-    let selected_info = app.capes_selected_id.as_deref()
+    let selected_info: Option<Element<'_, Message>> = app.capes_selected_id.as_deref()
         .and_then(|id| app.capes_entries.iter().find(|cape| cape.id == id))
         .map(|cape| {
             let description = if cape.animated {
