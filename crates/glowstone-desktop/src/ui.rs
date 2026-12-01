@@ -1949,7 +1949,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                         .map(|instance| instance.name.as_str())
                         .unwrap_or("выбранную сборку");
                     app.notice = Some(format!(
-                        "Custom Capes установлен в «{target_name}». Запусти эту Java-сборку, открой настройки Minecraft → Skin Customization → Cape Settings и импортируй файл, путь к которому копируется кнопкой «Скопировать файл для игры». Другим игрокам тоже понадобится мод."
+                        "Custom Capes установлен в «{target_name}». Запусти эту Java-сборку, открой внутриигровое меню Custom Capes / Wardrobe и импортируй подготовленный PNG/GIF. Кнопка «Скопировать файл для игры» копирует полный путь к файлу. Другим игрокам тоже понадобится этот мод."
                     ));
                     if is_current_target {
                         return iced::Task::perform(
