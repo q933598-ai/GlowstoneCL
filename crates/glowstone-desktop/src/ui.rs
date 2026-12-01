@@ -1725,7 +1725,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             let account_id = account.id.clone();
             let account_uuid = account.uuid.clone();
             let requested_name = app.cape_name.clone();
-            app.notice = Some("Выбери PNG или GIF с текстурой плаща 64×32.".into());
+            app.notice = Some("Выбери PNG или GIF: от 64×32 до 1024×512 пикселей, пропорция 2:1.".into());
             return iced::Task::perform(
                 async move {
                     let picked = rfd::AsyncFileDialog::new()
@@ -4714,11 +4714,11 @@ fn capes_page(app: &App) -> Element<'_, Message> {
                 icon("flag", PURPLE, 18.0),
                 text("Добавить собственный плащ").size(14).color(TEXT),
                 Space::new().width(Length::Fill),
-                status_chip("PNG / GIF · 64×32 · ДО 16 МБ", PANEL_LIGHT, MUTED),
+                status_chip("PNG / GIF · ДО 1024×512 · 32 МБ", PANEL_LIGHT, MUTED),
             ]
             .align_y(Alignment::Center)
             .spacing(8),
-            text("PNG добавит статичный плащ, GIF сохранит анимацию и длительность каждого кадра. Поддерживается до 120 кадров.")
+            text("PNG и GIF сохраняются в исходном разрешении: от 64×32 до 1024×512 (2:1). GIF сохраняет длительность кадров; максимум 120 кадров, в зависимости от разрешения.")
                 .size(9).color(MUTED),
             row![
                 text_input("Название (необязательно, возьмём имя файла)", &app.cape_name)
@@ -4759,9 +4759,9 @@ fn capes_page(app: &App) -> Element<'_, Message> {
             let is_active = app.capes_active_id.as_deref() == Some(cape.id.as_str());
             let is_selected = app.capes_selected_id.as_deref() == Some(cape.id.as_str());
             let detail = if cape.animated {
-                format!("АНИМИРОВАННЫЙ GIF · {} КАДРОВ", cape.frame_count)
+                format!("АНИМИРОВАННЫЙ GIF · {} КАДРОВ · {}×{}", cape.frame_count, cape.width, cape.height)
             } else {
-                "СТАТИЧНЫЙ PNG · 1 КАДР".to_owned()
+                format!("СТАТИЧНЫЙ PNG · {}×{}", cape.width, cape.height)
             };
             let cape_id = cape.id.clone();
             cape_list = cape_list.push(
@@ -4811,9 +4811,9 @@ fn capes_page(app: &App) -> Element<'_, Message> {
         .and_then(|id| app.capes_entries.iter().find(|cape| cape.id == id))
         .map(|cape| {
             let description = if cape.animated {
-                format!("{} кадров · анимация GIF", cape.frame_count)
+                format!("{} кадров · GIF · {}×{}", cape.frame_count, cape.width, cape.height)
             } else {
-                "Один статичный кадр PNG".to_owned()
+                format!("PNG · {}×{}", cape.width, cape.height)
             };
             container(
                 row![
