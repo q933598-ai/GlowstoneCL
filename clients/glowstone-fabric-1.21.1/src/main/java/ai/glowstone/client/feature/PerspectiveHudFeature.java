@@ -1,65 +1,42 @@
 package ai.glowstone.client.feature;
 
-import ai.glowstone.client.hud.GlowstoneIconRenderer;
+import ai.glowstone.client.hud.WorldLabelRenderer;
 import ai.glowstone.core.feature.ClientModule;
 import ai.glowstone.core.feature.FeatureCategory;
 import ai.glowstone.core.setting.Setting;
 import ai.glowstone.core.setting.SettingCodecs;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.Vec3;
 
-/**
- * Shows the player's name and Glowstone mark while the camera is in third person.
- */
+/** Renders the local player's nickname directly above their avatar in third person. */
 public final class PerspectiveHudFeature extends ClientModule {
     private final Setting<Boolean> showNickname = new Setting<Boolean>(
-        "show_nickname",
-        "Show nickname",
-        "Displays your in-game name while using the third-person camera (F5).",
-        true,
-        SettingCodecs.BOOLEAN
+        "show_nickname", "Show nickname",
+        "Displays your own name above your player model when using the third-person camera (F5).",
+        true, SettingCodecs.BOOLEAN
     );
 
     public PerspectiveHudFeature() {
-        super(
-            "perspective_hud",
-            "Third-person Name",
-            "Shows your nickname and the white Glowstone mark while using F5.",
-            FeatureCategory.HUD,
-            true
-        );
+        super("perspective_hud", "Player Name Tag",
+            "Shows your nickname above your avatar in third person.",
+            FeatureCategory.VISUAL, true);
         registerSetting(showNickname);
     }
 
     @Override
     protected void onInitialize() {
-        HudRenderCallback.EVENT.register((graphics, tickCounter) -> {
-            if (!isEnabled() || !showNickname.value()) {
-                return;
-            }
-
+        WorldRenderEvents.AFTER_ENTITIES.register(context -> {
+            if (!isEnabled() || !showNickname.value()) return;
             Minecraft minecraft = Minecraft.getInstance();
-            if (minecraft.player == null
-                || minecraft.options.hideGui
-                || minecraft.options.getCameraType().isFirstPerson()) {
-                return;
-            }
+            if (minecraft.player == null || minecraft.options.hideGui
+                || minecraft.options.getCameraType().isFirstPerson()) return;
 
-            String nickname = minecraft.player.getName().getString();
-            int iconSize = 10;
-            int gap = 5;
-            int padding = 7;
-            int contentWidth = iconSize + gap + minecraft.font.width(nickname);
-            int panelWidth = contentWidth + padding * 2;
-            int left = (minecraft.getWindow().getGuiScaledWidth() - panelWidth) / 2;
-            int top = 8;
-
-            graphics.fill(left, top, left + panelWidth, top + 22, 0xA8090E15);
-            graphics.fill(left, top, left + panelWidth, top + 1, 0x66FFFFFF);
-            GlowstoneIconRenderer.render(graphics, left + padding, top + 6, iconSize,
-                0xFFFFFFFF, 0xFF111923);
-            graphics.drawString(minecraft.font, nickname,
-                left + padding + iconSize + gap, top + 7, 0xFFFFFFFF, true);
+            var player = minecraft.player;
+            Vec3 namePosition = new Vec3(player.getX(),
+                player.getY() + player.getBbHeight() + 0.35, player.getZ());
+            WorldLabelRenderer.draw(context, namePosition,
+                "◆ " + player.getName().getString(), 0xFFFFFFFF);
         });
     }
 }
