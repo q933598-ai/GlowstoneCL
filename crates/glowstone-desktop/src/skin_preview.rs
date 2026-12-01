@@ -334,8 +334,6 @@ fn add_cape(
         let z_bottom = TOP_Z - p1 * HEM_OFFSET_Z + z_wave1;
 
         for column in 0..10_u32 {
-            let p_left = column as f32 / CAPE_WIDTH;
-            let p_right = (column + 1) as f32 / CAPE_WIDTH;
             let x_left_top = -5.0 + column as f32 + x_sway0;
             let x_right_top = -5.0 + column as f32 + 1.0 + x_sway0;
             let x_left_bottom = -5.0 + column as f32 + x_sway1;
@@ -422,7 +420,6 @@ fn add_cape(
                 );
             }
 
-            let _ = (p_left, p_right);
         }
     }
 }
