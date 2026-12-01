@@ -4839,16 +4839,20 @@ fn capes_page(app: &App) -> Element<'_, Message> {
             .into()
         });
 
+    let notice_info: Option<Element<'_, Message>> = app.notice.as_ref().map(|notice| {
+        container(text(notice.clone()).size(9).color(TEXT))
+            .padding(10)
+            .width(Length::Fill)
+            .style(|_| glass_style(CYAN_DARK, EDGE_BRIGHT))
+            .into()
+    });
+
     column![
         section_header("GLOWSTONE CAPES", "Собственные плащи для Minecraft Java и Horizon."),
         account_picker,
         import_panel,
-        if let Some(notice) = &app.notice {
-            container(text(notice.clone()).size(9).color(TEXT))
-                .padding(10)
-                .width(Length::Fill)
-                .style(|_| glass_style(CYAN_DARK, EDGE_BRIGHT))
-                .into()
+        if let Some(notice) = notice_info {
+            notice
         } else {
             Space::new().height(0).into()
         },
