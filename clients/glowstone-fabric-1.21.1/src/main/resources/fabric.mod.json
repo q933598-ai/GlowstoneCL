@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "glowstone",
+  "version": "${version}",
+  "name": "Glowstone Client",
+  "description": "The first version adapter for the Glowstone Java client.",
+  "authors": [
+    "Glowstone Team"
+  ],
+  "contact": {
+    "sources": "https://github.com/q933598-ai/GlowstoneCL"
+  },
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "ai.glowstone.client.GlowstoneClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
