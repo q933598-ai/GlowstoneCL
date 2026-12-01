@@ -763,10 +763,19 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
         Message::SelectClient(client) => {
             if client.is_valid_for(app.platform.into()) {
                 app.client = client;
+                if client == ClientDistribution::Glowstone && app.platform == PlatformChoice::Java {
+                    // The first published adapter is deliberately pinned to this exact
+                    // Minecraft/Fabric combination so a new Glowstone profile is testable.
+                    app.loader = LoaderKind::Fabric;
+                    app.instance_version = "1.21.1".to_owned();
+                    app.version_query.clear();
+                }
             }
         }
         Message::SelectLoader(loader) => {
-            if loader.is_valid_for(app.platform.into()) {
+            if loader.is_valid_for(app.platform.into())
+                && (app.client != ClientDistribution::Glowstone || loader == LoaderKind::Fabric)
+            {
                 app.loader = loader;
             }
         }
@@ -1472,6 +1481,16 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
 
             if name.is_empty() || version.is_empty() {
                 app.notice = Some("Укажи название сборки и версию Minecraft.".into());
+                return iced::Task::none();
+            }
+            if app.client == ClientDistribution::Glowstone
+                && (app.platform != PlatformChoice::Java
+                    || version != "1.21.1"
+                    || app.loader != LoaderKind::Fabric)
+            {
+                app.notice = Some(
+                    "Для тестовой версии Glowstone выбери Minecraft 1.21.1 и Fabric.".into(),
+                );
                 return iced::Task::none();
             }
             if let Err(error) = settings.validate() {
@@ -4091,6 +4110,9 @@ fn version_choices_view(app: &App) -> Element<'_, Message> {
 
 fn instance_creator_modal(app: &App) -> Element<'_, Message> {
     let loaders: &[LoaderKind] = match app.platform {
+        PlatformChoice::Java if app.client == ClientDistribution::Glowstone => {
+            &[LoaderKind::Fabric]
+        }
         PlatformChoice::Java => &[
             LoaderKind::Vanilla,
             LoaderKind::Fabric,
@@ -4126,12 +4148,9 @@ fn instance_creator_modal(app: &App) -> Element<'_, Message> {
                 ),
             ]
             .spacing(7),
-            text("Glowstone добавляет собственные функции клиента. Fabric, Forge и другие загрузчики ниже отвечают за сторонние моды.")
+            text("Для первой тестовой сборки автоматически выбраны Minecraft 1.21.1 и Fabric. Клиент установится в папку mods при первом запуске.")
                 .size(8)
                 .color(SUBTLE),
-            text("Режим предварительной настройки: запуск станет доступен после установки клиентского runtime.")
-                .size(8)
-                .color(ORANGE),
         ]
         .spacing(6)
         .into()

@@ -13,6 +13,9 @@ on:
       - ".github/workflows/glowstone-java.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-fabric-1-21-1:
     runs-on: ubuntu-latest
@@ -34,10 +37,39 @@ jobs:
       - name: Build Glowstone Client
         run: gradle --no-daemon -p clients/glowstone-fabric-1.21.1 clean build
 
-      - name: Upload development JAR
+      - name: Prepare release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp clients/glowstone-fabric-1.21.1/build/libs/glowstone-client-fabric-1.21.1-0.1.0.jar \
+            dist/glowstone-client-fabric-1.21.1.jar
+          sha256sum dist/glowstone-client-fabric-1.21.1.jar \
+            > dist/glowstone-client-fabric-1.21.1.jar.sha256
+
+      - name: Upload development artifact
         uses: actions/upload-artifact@v4
         with:
           name: glowstone-client-fabric-1.21.1
-          path: clients/glowstone-fabric-1.21.1/build/libs/glowstone-client-fabric-1.21.1-*.jar
+          path: |
+            dist/glowstone-client-fabric-1.21.1.jar
+            dist/glowstone-client-fabric-1.21.1.jar.sha256
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish latest development release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release delete glowstone-dev --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create glowstone-dev \
+            dist/glowstone-client-fabric-1.21.1.jar \
+            dist/glowstone-client-fabric-1.21.1.jar.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Glowstone Client (development)" \
+            --notes "Automated Minecraft 1.21.1 + Fabric development build. Source commit: $GITHUB_SHA." \
+            --prerelease \
+            --target "$GITHUB_SHA"

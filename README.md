@@ -43,6 +43,7 @@ The `test/glowstonecl` branch includes:
 - a GitHub commit changelog in Settings and News, with automatic checks whenever News is opened and a manual check button; binary self-updating is not available until signed release assets are published;
 - a language selector for Russian and English; primary navigation/profile labels are translated, while full-screen translation remains in progress;
 - persistent Recent Play history for Java and Horizon launches, with quick relaunch actions;
+- a first **Glowstone Java client adapter** for Minecraft 1.21.1 + Fabric. GlowstoneCL downloads its release JAR on first launch, validates the sidecar SHA-256 and Fabric manifest, installs it only into that profile's `mods/` folder, and leaves unrelated user mods untouched. In game it provides a Right Shift ClickGUI, module toggles, an FPS/coordinates HUD, and a configurable brand panel;
 - a **CurseForge Java mod catalogue** for Forge, Fabric, NeoForge and Quilt. The official API key is saved only in the operating-system credential store; installed JARs are SHA-1 checked and tracked per instance;
 - a **Modrinth modpack catalogue and .mrpack installer**. Each import creates a new Java instance, validates pack paths, file sizes and hashes, extracts client overrides, and pins the loader build specified by the pack index.
 

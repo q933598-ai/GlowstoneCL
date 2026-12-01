@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 
@@ -41,6 +42,17 @@ const OFFLINE_SKIN_INJECTOR_URL: &str =
 const OFFLINE_SKIN_INJECTOR_SHA256: &str =
     "ca9586df45a1ca8065e575f24fbf1eb057f1ec17f1996d170346d654ea0b76c0";
 const OFFLINE_SKIN_INJECTOR_SIZE: usize = 175_821;
+const GLOWSTONE_CLIENT_VERSION: &str = "0.1.0";
+const GLOWSTONE_CLIENT_RELEASE_URL: &str = "https://github.com/q933598-ai/GlowstoneCL/releases/download/glowstone-dev";
+const GLOWSTONE_CLIENT_ASSET: &str = "glowstone-client-fabric-1.21.1.jar";
+const GLOWSTONE_CLIENT_SHA256_ASSET: &str = "glowstone-client-fabric-1.21.1.jar.sha256";
+const GLOWSTONE_CLIENT_MAX_BYTES: u64 = 20 * 1024 * 1024;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct GlowstoneInstallMarker {
+    version: String,
+    sha256: String,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HorizonFlavor {
@@ -283,9 +295,11 @@ pub async fn launch_instance(
     push_launch_log(&log, format!("Подготовка запуска: {} · {} · {}", instance.name, instance.game_version, instance.platform.label()));
     instance.validate()
         .map_err(|error| format!("Параметры сборки некорректны: {error}"))?;
-    if instance.client == ClientDistribution::Glowstone {
+    if instance.client == ClientDistribution::Glowstone
+        && (instance.game_version != "1.21.1" || instance.loader != LoaderKind::Fabric)
+    {
         return Err(
-            "Glowstone Java пока нельзя запустить: клиентский runtime и адаптеры версий ещё разрабатываются. Профиль уже сохранён; для игры сейчас используй сборку Minecraft Vanilla или сборку с Fabric/Forge."
+            "Текущая тестовая версия Glowstone Client поддерживает только Minecraft 1.21.1 + Fabric. Измени версию и загрузчик в профиле либо создай новый Glowstone-профиль."
                 .to_owned(),
         );
     }
@@ -363,6 +377,193 @@ pub async fn launch_instance(
             launch_horizon(instance, data_root, instance_dir, game_account, HorizonFlavor::Offline, active_offline_skin, active_offline_cape, log).await
         }
     }
+}
+
+
+/// Installs the version-pinned Glowstone Fabric adapter into the selected game's
+/// own mods directory. The release checksum is fetched over HTTPS and the JAR is
+/// verified before it is ever placed where Fabric can load it.
+async fn ensure_glowstone_client(game_dir: &Path, log: &LaunchLog) -> Result<(), String> {
+    let client = reqwest::Client::builder()
+        .user_agent("GlowstoneCL/0.1.0 (https://github.com/q933598-ai/GlowstoneCL)")
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .build()
+        .map_err(|error| format!("Не удалось создать HTTP-клиент Glowstone: {error}"))?;
+
+    let checksum_url = format!("{GLOWSTONE_CLIENT_RELEASE_URL}/{GLOWSTONE_CLIENT_SHA256_ASSET}");
+    let checksum_bytes = download_glowstone_asset(&client, &checksum_url, 512).await?;
+    let checksum_text = std::str::from_utf8(&checksum_bytes)
+        .map_err(|_| "GitHub вернул некорректный SHA-256-файл Glowstone Client.".to_owned())?;
+    let expected_sha256 = checksum_text
+        .split_ascii_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if expected_sha256.len() != 64
+        || !expected_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err("SHA-256-файл Glowstone Client имеет неверный формат.".to_owned());
+    }
+
+    let mods_dir = game_dir.join("mods");
+    let target = mods_dir.join(GLOWSTONE_CLIENT_ASSET);
+    let marker_path = game_dir.join(".glowstone-client-install.json");
+
+    let existing = match tokio::fs::read(&target).await {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => {
+            return Err(format!(
+                "Не удалось проверить существующий Glowstone Client {}: {error}",
+                target.display()
+            ));
+        }
+    };
+
+    let mut can_replace_existing = false;
+    if let Some(bytes) = existing.as_ref() {
+        let actual_sha256 = digest_hex(sha2::Sha256::digest(bytes).as_slice());
+        if actual_sha256 == expected_sha256 {
+            validate_glowstone_client_jar(bytes)?;
+            write_glowstone_install_marker(&marker_path, &expected_sha256).await?;
+            push_launch_log(
+                log,
+                format!("Glowstone Client {GLOWSTONE_CLIENT_VERSION} уже установлен и проверен."),
+            );
+            return Ok(());
+        }
+
+        let marker = tokio::fs::read(&marker_path)
+            .await
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<GlowstoneInstallMarker>(&bytes).ok());
+        if marker.as_ref().is_some_and(|marker| marker.sha256 == actual_sha256) {
+            can_replace_existing = true;
+        } else {
+            return Err(format!(
+                "В папке mods уже есть {}, но этот файл не распознан как установленный Glowstone Client. Я не буду перезаписывать пользовательский мод. Удали или переименуй его вручную и запусти профиль снова.",
+                target.display()
+            ));
+        }
+    }
+
+    push_launch_log(log, "Загрузка Glowstone Client 1.21.1 и проверка SHA-256…");
+    let jar_url = format!("{GLOWSTONE_CLIENT_RELEASE_URL}/{GLOWSTONE_CLIENT_ASSET}");
+    let bytes = download_glowstone_asset(&client, &jar_url, GLOWSTONE_CLIENT_MAX_BYTES).await?;
+    let actual_sha256 = digest_hex(sha2::Sha256::digest(&bytes).as_slice());
+    if actual_sha256 != expected_sha256 {
+        return Err(format!(
+            "Проверка SHA-256 Glowstone Client не прошла. Ожидалось {expected_sha256}, получено {actual_sha256}. JAR не будет установлен."
+        ));
+    }
+    validate_glowstone_client_jar(&bytes)?;
+
+    tokio::fs::create_dir_all(&mods_dir)
+        .await
+        .map_err(|error| format!("Не удалось создать папку mods: {error}"))?;
+
+    let temporary = target.with_extension("jar.tmp");
+    tokio::fs::write(&temporary, &bytes)
+        .await
+        .map_err(|error| format!("Не удалось записать Glowstone Client: {error}"))?;
+
+    if can_replace_existing {
+        tokio::fs::remove_file(&target)
+            .await
+            .map_err(|error| format!("Не удалось заменить предыдущий Glowstone Client: {error}"))?;
+    }
+    tokio::fs::rename(&temporary, &target)
+        .await
+        .map_err(|error| format!("Не удалось завершить установку Glowstone Client: {error}"))?;
+
+    write_glowstone_install_marker(&marker_path, &expected_sha256).await?;
+    push_launch_log(
+        log,
+        format!(
+            "Glowstone Client {GLOWSTONE_CLIENT_VERSION} установлен и проверен: {}",
+            target.display()
+        ),
+    );
+    Ok(())
+}
+
+async fn download_glowstone_asset(
+    client: &reqwest::Client,
+    url: &str,
+    max_bytes: u64,
+) -> Result<Vec<u8>, String> {
+    let parsed = reqwest::Url::parse(url)
+        .map_err(|error| format!("Некорректный URL Glowstone Client: {error}"))?;
+    if parsed.scheme() != "https" || parsed.host_str() != Some("github.com") {
+        return Err("Загрузка Glowstone Client остановлена: недоверенный URL.".to_owned());
+    }
+
+    let response = client
+        .get(parsed)
+        .send()
+        .await
+        .map_err(|error| format!("Не удалось загрузить Glowstone Client с GitHub: {error}"))?
+        .error_for_status()
+        .map_err(|error| format!("GitHub не отдал Glowstone Client: {error}"))?;
+
+    if response.content_length().is_some_and(|length| length == 0 || length > max_bytes) {
+        return Err("Размер файла Glowstone Client на GitHub выходит за допустимые пределы.".to_owned());
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|error| format!("Не удалось прочитать файл Glowstone Client: {error}"))?;
+    if bytes.is_empty() || bytes.len() as u64 > max_bytes {
+        return Err("Загруженный файл Glowstone Client пустой или слишком большой.".to_owned());
+    }
+    Ok(bytes.to_vec())
+}
+
+fn validate_glowstone_client_jar(bytes: &[u8]) -> Result<(), String> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+        .map_err(|error| format!("Glowstone Client не является корректным JAR/ZIP: {error}"))?;
+    let mut entry = archive
+        .by_name("fabric.mod.json")
+        .map_err(|_| "В Glowstone Client отсутствует fabric.mod.json.".to_owned())?;
+    let mut manifest_text = String::new();
+    entry
+        .read_to_string(&mut manifest_text)
+        .map_err(|error| format!("Не удалось прочитать manifest Glowstone Client: {error}"))?;
+    drop(entry);
+
+    let manifest: Value = serde_json::from_str(&manifest_text)
+        .map_err(|error| format!("Manifest Glowstone Client повреждён: {error}"))?;
+    if manifest["id"].as_str() != Some("glowstone")
+        || manifest["environment"].as_str() != Some("client")
+        || manifest["depends"]["minecraft"].as_str() != Some("1.21.1")
+    {
+        return Err(
+            "Загруженный JAR не соответствует ожидаемому Glowstone Client для Minecraft 1.21.1."
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+async fn write_glowstone_install_marker(path: &Path, sha256: &str) -> Result<(), String> {
+    let marker = GlowstoneInstallMarker {
+        version: GLOWSTONE_CLIENT_VERSION.to_owned(),
+        sha256: sha256.to_owned(),
+    };
+    let bytes = serde_json::to_vec_pretty(&marker)
+        .map_err(|error| format!("Не удалось сериализовать маркер Glowstone: {error}"))?;
+    let temporary = path.with_extension("json.tmp");
+    tokio::fs::write(&temporary, bytes)
+        .await
+        .map_err(|error| format!("Не удалось сохранить маркер Glowstone: {error}"))?;
+    if path.exists() {
+        tokio::fs::remove_file(path)
+            .await
+            .map_err(|error| format!("Не удалось обновить маркер Glowstone: {error}"))?;
+    }
+    tokio::fs::rename(&temporary, path)
+        .await
+        .map_err(|error| format!("Не удалось завершить запись маркера Glowstone: {error}"))
 }
 
 /// Uploads a locally selected skin to the signed-in Microsoft Minecraft profile.
@@ -743,6 +944,9 @@ async fn launch_java(
     // for the launcher's forced Winit backend can be restored for Minecraft only.
     fs::create_dir_all(&plan.working_dir)
         .map_err(|error| format!("Не удалось создать папку игры: {error}"))?;
+    if instance.client == ClientDistribution::Glowstone {
+        ensure_glowstone_client(&plan.working_dir, &log).await?;
+    }
     let mut child_command = TokioCommand::new(&plan.java);
     child_command
         .args(&plan.args)
