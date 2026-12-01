@@ -1892,7 +1892,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             };
             match capes::source_file_path(&account_uuid, cape_id) {
                 Ok(path) => {
-                    app.notice = Some("Путь к исходному PNG/GIF скопирован. Его можно выбрать в меню импорта мода Custom Capes.".into());
+                    app.notice = Some("Путь к подготовленному файлу для Custom Capes скопирован. GIF для игры содержит до 16 кадров; оригинал и полная анимация остаются в коллекции GlowstoneCL.".into());
                     return iced::clipboard::write::<Message>(path.display().to_string());
                 }
                 Err(error) => app.notice = Some(error),
@@ -1938,17 +1938,28 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
         }
         Message::CapeGameModInstallFinished(target_id, result) => {
             app.cape_mod_installing = false;
-            if app.mod_target_instance.as_deref() == Some(target_id.as_str()) {
-                match result {
-                    Ok(installed) => {
+            match result {
+                Ok(installed) => {
+                    let is_current_target = app.mod_target_instance.as_deref() == Some(target_id.as_str());
+                    if is_current_target {
                         app.installed_mods = installed;
-                        app.notice = Some("Custom Capes установлен. После перезапуска Java-сборки открой меню мода и импортируй скопированный GIF/PNG. Для обмена плащами другим игрокам тоже нужен этот мод.".into());
+                    }
+                    let target_name = app.data.instances.iter()
+                        .find(|instance| instance.id.0 == target_id)
+                        .map(|instance| instance.name.as_str())
+                        .unwrap_or("выбранную сборку");
+                    app.notice = Some(format!(
+                        "Custom Capes установлен в «{target_name}». Запусти эту Java-сборку, открой настройки Minecraft → Skin Customization → Cape Settings и импортируй файл, путь к которому копируется кнопкой «Скопировать файл для игры». Другим игрокам тоже понадобится мод."
+                    ));
+                    if is_current_target {
                         return iced::Task::perform(
                             mods::local_files_async(target_id.clone()),
                             move |result| Message::LocalModFilesLoaded(target_id, result),
                         );
                     }
-                    Err(error) => app.notice = Some(format!("Не удалось установить Custom Capes: {error}")),
+                }
+                Err(error) => {
+                    app.notice = Some(format!("Не удалось установить Custom Capes: {error}"));
                 }
             }
         }
