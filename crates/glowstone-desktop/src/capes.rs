@@ -19,6 +19,7 @@ pub const MAX_CAPE_WIDTH: u32 = 1024;
 pub const MAX_CAPE_HEIGHT: u32 = 512;
 const MAX_SOURCE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_FRAMES: usize = 120;
+const MAX_GAME_MOD_FRAMES: usize = 16;
 const MAX_FRAME_BYTES: u64 = (MAX_CAPE_WIDTH * MAX_CAPE_HEIGHT * 4) as u64;
 const MAX_DECODED_BYTES: u64 = 128 * 1024 * 1024;
 const COLLECTION_FILE: &str = "capes.json";
@@ -261,6 +262,46 @@ fn decode_gif(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String> {
     Ok(frames)
 }
 
+fn encode_game_gif(frames: &[DecodedFrame]) -> Result<Vec<u8>, String> {
+    let Some(first) = frames.first() else {
+        return Err("Не удалось подготовить GIF для игрового мода: нет кадров.".to_owned());
+    };
+    let width = u16::try_from(first.width)
+        .map_err(|_| "Ширина GIF превышает ограничение игрового мода.".to_owned())?;
+    let height = u16::try_from(first.height)
+        .map_err(|_| "Высота GIF превышает ограничение игрового мода.".to_owned())?;
+    let output_count = frames.len().min(MAX_GAME_MOD_FRAMES);
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = gif::Encoder::new(&mut bytes, width, height, &[])
+            .map_err(|error| format!("Не удалось создать GIF для игрового мода: {error}"))?;
+        encoder.set_repeat(gif::Repeat::Infinite)
+            .map_err(|error| format!("Не удалось включить цикл анимации: {error}"))?;
+
+        for output_index in 0..output_count {
+            let start = output_index * frames.len() / output_count;
+            let end = (output_index + 1) * frames.len() / output_count;
+            let source = &frames[start];
+            if source.width != first.width || source.height != first.height {
+                return Err("Кадры анимации имеют разные размеры.".to_owned());
+            }
+
+            let duration_ms = frames[start..end].iter()
+                .map(|frame| u64::from(frame.duration_ms))
+                .sum::<u64>();
+            let mut rgba = Vec::with_capacity(source.pixels.len() * 4);
+            for pixel in &source.pixels {
+                rgba.extend_from_slice(pixel);
+            }
+            let mut output_frame = gif::Frame::from_rgba_speed(width, height, &mut rgba, 10);
+            output_frame.delay = ((duration_ms / 10).clamp(4, u64::from(u16::MAX))) as u16;
+            encoder.write_frame(&output_frame)
+                .map_err(|error| format!("Не удалось записать кадр GIF для игрового мода: {error}"))?;
+        }
+    }
+    Ok(bytes)
+}
+
 fn encode_png(pixels: &[[u8; 4]], width: u32, height: u32) -> Result<Vec<u8>, String> {
     let pixel_count = (width as usize) * (height as usize);
     if !is_valid_cape_dimensions(width, height) || pixels.len() != pixel_count {
@@ -335,6 +376,23 @@ pub fn import_cape(
         let _ = std::fs::remove_dir_all(&directory);
         return Err(format!("Не удалось сохранить исходный файл плаща: {error}"));
     }
+    let game_import_bytes = match source_format {
+        CapeSourceFormat::Png => source_bytes.to_vec(),
+        CapeSourceFormat::Gif => match encode_game_gif(&frames) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let _ = std::fs::remove_dir_all(&directory);
+                return Err(error);
+            }
+        },
+    };
+    if let Err(error) = std::fs::write(
+        directory.join(format!("game-import.{source_extension}")),
+        game_import_bytes,
+    ) {
+        let _ = std::fs::remove_dir_all(&directory);
+        return Err(format!("Не удалось подготовить файл для игрового мода: {error}"));
+    }
 
     let entry = CapeEntry {
         id: id.clone(),
@@ -402,9 +460,9 @@ pub fn source_file_path(account_uuid: &str, cape_id: &str) -> Result<PathBuf, St
         CapeSourceFormat::Png => "png",
         CapeSourceFormat::Gif => "gif",
     };
-    let path = directory.join(format!("source.{extension}"));
+    let path = directory.join(format!("game-import.{extension}"));
     if !path.is_file() {
-        return Err("Исходный файл этого плаща отсутствует. Импортируй PNG/GIF заново, чтобы подготовить файл для игрового мода.".to_owned());
+        return Err("Файл для игрового мода отсутствует. Импортируй PNG/GIF заново, чтобы подготовить его.".to_owned());
     }
     Ok(path)
 }
