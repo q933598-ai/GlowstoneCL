@@ -391,6 +391,8 @@ mod tests {
             state: glowstone_core::InstanceState::NotInstalled,
         };
         assert_eq!(loader_type(&instance).unwrap(), 4);
+        instance.client = ClientDistribution::Glowstone;
+        assert_eq!(loader_type(&instance).unwrap(), 4);
         instance.platform = GamePlatform::Horizon;
         instance.loader = LoaderKind::HorizonContent;
         assert!(loader_type(&instance).is_err());

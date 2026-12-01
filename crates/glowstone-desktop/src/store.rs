@@ -1140,6 +1140,7 @@ mod tests {
         ).unwrap();
         assert_eq!(instance.loader_version, None);
         assert_eq!(instance.loader, LoaderKind::Fabric);
+        assert_eq!(instance.client, ClientDistribution::Vanilla);
     }
 
     #[test]
