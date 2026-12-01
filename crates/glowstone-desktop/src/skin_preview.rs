@@ -324,11 +324,22 @@ fn add_cape(
     // the hem. A small depth keeps the two textured sides visible when the
     // model rotates through a full turn.
     let cloth_sway = walk_phase.sin() * 0.10;
-    let cloth_billow = walk_phase.cos() * 0.08;
-    let min = Vec3 { x: -5.0, y: 8.0, z: -3.0 - cloth_billow };
-    let max = Vec3 { x: 5.0, y: 24.0, z: -2.2 - cloth_sway * 0.2 };
+    let cloth_billow = walk_phase.cos() * 0.05;
+    let cape_front_z = -2.05 - cloth_sway * 0.12;
+    // add_cube stores face depth as an integer pixel count. Keep the cape's
+    // thickness at 1.0+ so its side faces are not rounded down to zero.
+    let min = Vec3 {
+        x: -5.0,
+        y: 8.0,
+        z: cape_front_z - 1.15 - cloth_billow.abs(),
+    };
+    let max = Vec3 {
+        x: 5.0,
+        y: 24.0,
+        z: cape_front_z,
+    };
 
-    // The slight depth change gives the cloth a restrained swing while the
+    // The small depth movement gives the cloth a restrained swing while the
     // model rotates. GIF timing is independent and still follows each frame.
     add_cube(
         tiles,
