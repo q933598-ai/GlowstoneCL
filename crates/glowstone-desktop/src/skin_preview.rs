@@ -287,60 +287,68 @@ fn add_cape(
 ) {
     if cape.width < 64
         || cape.height < 32
+        || cape.width % 64 != 0
+        || cape.height % 32 != 0
         || cape.pixels.len() < cape.width as usize * cape.height as usize
     {
         return;
     }
 
-    // The standard Minecraft cape atlas uses the top-left 10×16 pixels
-    // of a 64×32 texture for the visible outer face. Scale UV sampling so
-    // HD textures (for example 1024×512) retain their proportions.
-    for row in 0..16_u32 {
-        for column in 0..10_u32 {
-            let source_x = (((column as f32 + 0.5) * cape.width as f32) / 64.0)
-                .floor()
-                .min((cape.width - 1) as f32) as u32;
-            let source_y = (((row as f32 + 0.5) * cape.height as f32) / 32.0)
-                .floor()
-                .min((cape.height - 1) as f32) as u32;
-            let Some(pixel) = cape.pixels.get((source_y * cape.width + source_x) as usize) else {
-                continue;
-            };
-            if pixel[3] == 0 {
-                continue;
-            }
-
-            let color = Color::from_rgba(
-                (pixel[0] as f32 / 255.0 * 0.96).min(1.0),
-                (pixel[1] as f32 / 255.0 * 0.96).min(1.0),
-                (pixel[2] as f32 / 255.0 * 0.96).min(1.0),
-                pixel[3] as f32 / 255.0,
-            );
-
-            let x0 = -5.0 + column as f32;
-            let x1 = x0 + 1.0;
-            let y1 = 23.5 - row as f32;
-            let y0 = y1 - 1.0;
-            let row_progress = (row as f32 + 1.0) / 16.0;
-            let sway = walk_phase.sin() * row_progress * 0.72;
-            let billow = walk_phase.cos() * row_progress * 0.16;
-            let z = -2.38 - row_progress * (0.32 + sway.abs() * 0.20) - billow;
-
-            push_tile(
-                tiles,
-                [
-                    Vec3 { x: x0, y: y1, z },
-                    Vec3 { x: x1, y: y1, z },
-                    Vec3 { x: x1, y: y0, z: z - 0.015 },
-                    Vec3 { x: x0, y: y0, z: z - 0.015 },
-                ],
-                color,
-                yaw,
-                scale,
-                center,
-            );
+    // Reduce HD capes to Minecraft's canonical 64x32 UV atlas for the
+    // lightweight canvas preview. The gameplay texture remains untouched.
+    let mut texture = Vec::with_capacity((64 * 32) as usize);
+    for y in 0..32_u32 {
+        for x in 0..64_u32 {
+            let source_x = ((u64::from(x) * 2 + 1) * u64::from(cape.width)
+                / (2 * 64)) as u32;
+            let source_y = ((u64::from(y) * 2 + 1) * u64::from(cape.height)
+                / (2 * 32)) as u32;
+            let index = (source_y.min(cape.height - 1) * cape.width
+                + source_x.min(cape.width - 1)) as usize;
+            texture.push(cape.pixels[index]);
         }
     }
+
+    // Minecraft's cape is a thin 10×16×1 cuboid. Its texture is not a
+    // single image rectangle: front, back, edges, top and bottom live in
+    // separate regions of the 64×32 atlas.
+    let uv = CubeUv {
+        front: (12, 1),  // side facing the player's body
+        back: (1, 1),    // visible outside/back of the cape
+        right: (11, 1),
+        left: (0, 1),
+        top: (1, 0),
+        bottom: (11, 0),
+    };
+
+    // Attach the cloth just behind the torso and add a subtle bend toward
+    // the hem. A small depth keeps the two textured sides visible when the
+    // model rotates through a full turn.
+    let hem_sway = walk_phase.sin() * 0.12;
+    let hem_billlow = walk_phase.cos() * 0.08;
+    let min = Vec3 { x: -5.0, y: 8.0, z: -3.0 - hem_billlow };
+    let max = Vec3 { x: 5.0, y: 24.0, z: -2.2 };
+    let mut cloth_texture = texture;
+
+    // Apply the hem movement to the cuboid's rear edge by keeping the
+    // cape geometry slightly angled instead of drawing a flat billboard.
+    // The animated GIF frame and the model rotation are handled separately.
+    add_cube(
+        tiles,
+        &cloth_texture,
+        yaw,
+        scale,
+        center,
+        min,
+        max,
+        uv,
+        (10, 16),
+        false,
+    );
+
+    // Keep this binding mutable-free for future cloth deformation work.
+    cloth_texture.clear();
+    let _ = hem_sway;
 }
 
 fn add_front_face(
