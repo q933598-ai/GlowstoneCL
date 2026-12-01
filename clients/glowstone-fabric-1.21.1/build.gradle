@@ -15,6 +15,7 @@ repositories {
 
 dependencies {
     implementation "ai.glowstone:glowstone-core:0.1.0"
+    include "ai.glowstone:glowstone-core:0.1.0"
 
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     mappings loom.officialMojangMappings()
