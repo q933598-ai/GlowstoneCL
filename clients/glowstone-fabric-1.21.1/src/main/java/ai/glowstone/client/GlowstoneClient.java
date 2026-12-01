@@ -1,5 +1,6 @@
 package ai.glowstone.client;
 
+import ai.glowstone.client.feature.ArmorHudFeature;
 import ai.glowstone.client.feature.BrandHudFeature;
 import ai.glowstone.client.feature.StatsHudFeature;
 import ai.glowstone.client.screen.GlowstoneMenuScreen;
@@ -8,14 +9,13 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.client.Minecraft;
 import com.mojang.blaze3d.platform.InputConstants;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public final class GlowstoneClient implements ClientModInitializer {
-    public static final String VERSION = "0.1.0";
+    public static final String VERSION = "0.1.1";
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Glowstone");
     private static final FeatureRegistry FEATURES = new FeatureRegistry();
@@ -26,6 +26,7 @@ public final class GlowstoneClient implements ClientModInitializer {
     public void onInitializeClient() {
         FEATURES.register(new BrandHudFeature());
         FEATURES.register(new StatsHudFeature());
+        FEATURES.register(new ArmorHudFeature());
 
         openMenuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
             "key.glowstone.open_menu",

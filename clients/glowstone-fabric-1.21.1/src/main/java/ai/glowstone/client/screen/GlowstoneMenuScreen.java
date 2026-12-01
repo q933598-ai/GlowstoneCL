@@ -26,7 +26,14 @@ public final class GlowstoneMenuScreen extends Screen {
     }
 
     @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        // The ClickGUI draws its own backdrop. Disable the vanilla panorama/blur
+        // so it cannot cover the module panel or create the zoom-like effect.
+    }
+
+    @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        super.render(graphics, mouseX, mouseY, partialTick);
         graphics.fill(0, 0, width, height, 0xA0080C12);
 
         int panelX = (width - PANEL_WIDTH) / 2;
@@ -182,7 +189,6 @@ public final class GlowstoneMenuScreen extends Screen {
             0xFF9BA7B5,
             true
         );
-        super.render(graphics, mouseX, mouseY, partialTick);
     }
 
     @Override
