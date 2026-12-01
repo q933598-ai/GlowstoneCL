@@ -94,9 +94,9 @@ public final class GlowstoneWaypointScreen extends Screen {
     }
 
     @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         int maximum = Math.max(0, WaypointManager.all().size() - 6);
-        scrollOffset = Math.max(0, Math.min(maximum, scrollOffset + (delta < 0 ? 1 : -1)));
+        scrollOffset = Math.max(0, Math.min(maximum, scrollOffset + (verticalAmount < 0 ? 1 : -1)));
         return true;
     }
 
