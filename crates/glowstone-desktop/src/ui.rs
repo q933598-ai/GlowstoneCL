@@ -2479,13 +2479,22 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             });
         }
         Message::WardrobeAnimationTick => {
-            app.wardrobe_walk_phase = (app.wardrobe_walk_phase + 0.24)
-                .rem_euclid(std::f32::consts::TAU);
             if app.page == Page::Capes && !app.cape_preview_frames.is_empty() {
-                app.cape_preview_angle = (app.cape_preview_angle + 0.045)
+                let elapsed = app.cape_preview_frames
+                    .get(app.cape_preview_frame_index)
+                    .map(|frame| f32::from(frame.duration_ms) / 1000.0)
+                    .unwrap_or(0.11);
+                app.wardrobe_walk_phase = (app.wardrobe_walk_phase + elapsed * 1.8)
                     .rem_euclid(std::f32::consts::TAU);
-                app.cape_preview_frame_index = (app.cape_preview_frame_index + 1)
-                    % app.cape_preview_frames.len();
+                app.cape_preview_angle = (app.cape_preview_angle + elapsed * 0.35)
+                    .rem_euclid(std::f32::consts::TAU);
+                if app.cape_preview_frames.len() > 1 {
+                    app.cape_preview_frame_index = (app.cape_preview_frame_index + 1)
+                        % app.cape_preview_frames.len();
+                }
+            } else {
+                app.wardrobe_walk_phase = (app.wardrobe_walk_phase + 0.24)
+                    .rem_euclid(std::f32::consts::TAU);
             }
         }
         Message::UiAnimationTick => {
@@ -4979,6 +4988,7 @@ fn capes_page(app: &App) -> Element<'_, Message> {
     column![
         section_header("GLOWSTONE CAPES", "Собственные плащи для Minecraft Java и Horizon."),
         account_picker,
+        cape_preview_panel,
         import_panel,
         if let Some(notice) = notice_info {
             notice
