@@ -16,6 +16,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: glowstone-java-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-fabric-1-21-1:
     runs-on: ubuntu-latest
