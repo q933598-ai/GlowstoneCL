@@ -462,7 +462,28 @@ pub fn source_file_path(account_uuid: &str, cape_id: &str) -> Result<PathBuf, St
     };
     let path = directory.join(format!("game-import.{extension}"));
     if !path.is_file() {
-        return Err("Файл для игрового мода отсутствует. Импортируй PNG/GIF заново, чтобы подготовить его.".to_owned());
+        // Older collections predate the separate game-import asset. Rebuild it
+        // from the already-normalised frame PNGs, preserving the original
+        // collection and avoiding a second manual import.
+        let stored_frames = load_frames(account_uuid, cape_id)?;
+        let decoded_frames = stored_frames.iter()
+            .map(|frame| DecodedFrame {
+                width: frame.width,
+                height: frame.height,
+                pixels: frame.pixels.as_ref().clone(),
+                duration_ms: frame.duration_ms,
+            })
+            .collect::<Vec<_>>();
+        let bytes = match cape.source_format {
+            CapeSourceFormat::Png => {
+                let frame = decoded_frames.first()
+                    .ok_or_else(|| "У плаща нет сохранённого кадра.".to_owned())?;
+                encode_png(&frame.pixels, frame.width, frame.height)?
+            }
+            CapeSourceFormat::Gif => encode_game_gif(&decoded_frames)?,
+        };
+        std::fs::write(&path, bytes)
+            .map_err(|error| format!("Не удалось подготовить файл для игрового мода: {error}"))?;
     }
     Ok(path)
 }
