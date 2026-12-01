@@ -564,10 +564,9 @@ pub fn active_cape_png_path(account_uuid: &str) -> Result<Option<PathBuf>, Strin
 
     let bytes = encode_png(&pixels, CAPE_WIDTH, CAPE_HEIGHT)?;
     let path = directory.join("horizon-active.png");
-    let temporary = directory.join("horizon-active.png.tmp");
-    std::fs::write(&temporary, bytes)
-        .map_err(|error| format!("Не удалось подготовить плащ для Horizon: {error}"))?;
-    std::fs::rename(&temporary, &path)
+    // Write directly so selecting another cape can replace the existing file
+    // on Windows too (std::fs::rename does not replace an existing target there).
+    std::fs::write(&path, bytes)
         .map_err(|error| format!("Не удалось сохранить плащ для Horizon: {error}"))?;
     Ok(Some(path))
 }
