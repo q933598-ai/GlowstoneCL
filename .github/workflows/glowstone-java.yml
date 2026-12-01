@@ -18,7 +18,7 @@ permissions:
 
 concurrency:
   group: glowstone-java-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-fabric-1-21-1:
@@ -68,12 +68,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh release delete glowstone-dev --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          gh release create glowstone-dev \
-            dist/glowstone-client-fabric-1.21.1.jar \
-            dist/glowstone-client-fabric-1.21.1.jar.sha256 \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Glowstone Client (development)" \
-            --notes "Automated Minecraft 1.21.1 + Fabric development build. Source commit: $GITHUB_SHA." \
-            --prerelease \
-            --target "$GITHUB_SHA"
+          if gh release view glowstone-dev --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload glowstone-dev \
+              dist/glowstone-client-fabric-1.21.1.jar \
+              dist/glowstone-client-fabric-1.21.1.jar.sha256 \
+              --repo "$GITHUB_REPOSITORY" \
+              --clobber
+            gh release edit glowstone-dev \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Glowstone Client (development)" \
+              --notes "Automated Minecraft 1.21.1 + Fabric development build. Source commit: $GITHUB_SHA."
+          else
+            gh release create glowstone-dev \
+              dist/glowstone-client-fabric-1.21.1.jar \
+              dist/glowstone-client-fabric-1.21.1.jar.sha256 \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Glowstone Client (development)" \
+              --notes "Automated Minecraft 1.21.1 + Fabric development build. Source commit: $GITHUB_SHA." \
+              --prerelease \
+              --target "$GITHUB_SHA"
+          fi
