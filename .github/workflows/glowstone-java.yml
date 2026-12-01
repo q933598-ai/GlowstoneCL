@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp clients/glowstone-fabric-1.21.1/build/libs/glowstone-client-fabric-1.21.1-0.1.1.jar \
+          cp clients/glowstone-fabric-1.21.1/build/libs/glowstone-client-fabric-1.21.1-0.1.2.jar \
             dist/glowstone-client-fabric-1.21.1.jar
           sha256sum dist/glowstone-client-fabric-1.21.1.jar \
             > dist/glowstone-client-fabric-1.21.1.jar.sha256
