@@ -11,7 +11,6 @@ use iced::{
 use glowstone_core::{GameInstance, GamePlatform, InstanceState, LoaderKind};
 
 use crate::auth::{self, DeviceCodePrompt, PollResult};
-use crate::capes;
 use crate::curseforge;
 use crate::game::{self, LaunchOutcome};
 use crate::modpacks;
@@ -46,7 +45,6 @@ pub enum Page {
     Downloads,
     Accounts,
     Wardrobe,
-    Capes,
     Settings,
     InstanceSettings,
     News,
@@ -168,21 +166,6 @@ pub enum Message {
     SelectAccount(String),
     DeleteAccount(String),
     SelectWardrobeAccount(String),
-    CapeNameChanged(String),
-    PickCapeFile,
-    CapeFilePicked {
-        account_uuid: String,
-        requested_name: String,
-        result: Result<Option<(String, Vec<u8>)>, String>,
-    },
-    CapeImportFinished {
-        account_uuid: String,
-        name: String,
-        result: Result<capes::CapeCollection, String>,
-    },
-    SelectCape(String),
-    ActivateCape(String),
-    DeleteCape(String),
     SkinNameChanged(String),
     RenameNameChanged(String),
     SkinModelChanged(store::SkinModel),
@@ -309,10 +292,6 @@ pub struct App {
     wardrobe_skin_previews: HashMap<String, std::sync::Arc<Vec<[u8; 4]>>>,
     wardrobe_angle: f32,
     wardrobe_walk_phase: f32,
-    capes_entries: Vec<capes::CapeEntry>,
-    capes_active_id: Option<String>,
-    capes_selected_id: Option<String>,
-    cape_name: String,
     recent_plays: Vec<store::RecentPlay>,
     selected_news: Option<usize>,
     background: Option<image::Handle>,
@@ -395,12 +374,6 @@ impl Default for App {
             .unwrap_or_default();
         let wardrobe_selected_skin_id = wardrobe_collection.active_skin_id.clone()
             .or_else(|| wardrobe_collection.skins.first().map(|skin| skin.id.clone()));
-        let cape_collection = wardrobe_account_id.as_ref()
-            .and_then(|id| data.accounts.iter().find(|account| &account.id == id))
-            .and_then(|account| capes::load_collection(&account.uuid).ok())
-            .unwrap_or_default();
-        let capes_selected_id = cape_collection.active_cape_id.clone()
-            .or_else(|| cape_collection.capes.first().map(|cape| cape.id.clone()));
         let wardrobe_skin_previews = wardrobe_account_id.as_ref()
             .and_then(|id| data.accounts.iter().find(|account| &account.id == id))
             .map(|account| {
@@ -470,10 +443,6 @@ impl Default for App {
             wardrobe_skin_previews,
             wardrobe_angle: 0.0,
             wardrobe_walk_phase: 0.0,
-            capes_entries: cape_collection.capes,
-            capes_active_id: cape_collection.active_cape_id,
-            capes_selected_id,
-            cape_name: String::new(),
             recent_plays: store::load_recent_plays(),
             selected_news: None,
             background,
@@ -682,10 +651,6 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                         move |result| Message::MicrosoftSkinLoaded(uuid, result),
                     );
                 }
-            }
-            if page == Page::Capes {
-                ensure_wardrobe_account(app);
-                refresh_capes(app);
             }
             if page == Page::Instances && app.version_platform != Some(app.platform.into()) {
                 let platform = app.platform.into();
@@ -1702,7 +1667,6 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 app.wardrobe_selected_skin_id = None;
                 app.skin_name.clear();
                 refresh_wardrobe(app);
-                refresh_capes(app);
                 app.notice = None;
                 if let Some(account) = wardrobe_account(app)
                     .filter(|account| account.kind == AccountKind::Microsoft)
@@ -1716,126 +1680,6 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 }
             } else {
                 app.notice = Some("Игровой аккаунт не найден.".into());
-            }
-        }
-        Message::CapeNameChanged(value) => app.cape_name = value,
-        Message::PickCapeFile => {
-            let Some(account_id) = app.wardrobe_account_id.as_deref() else {
-                app.notice = Some("Сначала выбери игровой аккаунт.".into());
-                return iced::Task::none();
-            };
-            let Some(account) = app.data.accounts.iter().find(|account| account.id == account_id) else {
-                app.notice = Some("Выбранный игровой аккаунт не найден.".into());
-                return iced::Task::none();
-            };
-            let account_uuid = account.uuid.clone();
-            let requested_name = app.cape_name.clone();
-            app.notice = Some("Выбери PNG или GIF с текстурой плаща 64×32.".into());
-            return iced::Task::perform(
-                async move {
-                    let picked = rfd::AsyncFileDialog::new()
-                        .add_filter("Glowstone cape (PNG/GIF)", &["png", "gif"])
-                        .pick_file()
-                        .await;
-                    match picked {
-                        Some(file) => {
-                            let file_name = file.file_name();
-                            let bytes = file.read().await;
-                            Ok(Some((file_name, bytes)))
-                        }
-                        None => Ok(None),
-                    }
-                },
-                move |result| Message::CapeFilePicked {
-                    account_uuid,
-                    requested_name,
-                    result,
-                },
-            );
-        }
-        Message::CapeFilePicked { account_uuid, requested_name, result } => {
-            match result {
-                Ok(Some((file_name, bytes))) => {
-                    let fallback_name = file_name.rsplit_once('.')
-                        .map(|(stem, _)| stem)
-                        .unwrap_or(file_name.as_str());
-                    let name = if requested_name.trim().is_empty() {
-                        fallback_name.to_owned()
-                    } else {
-                        requested_name.trim().to_owned()
-                    };
-                    let import_account_uuid = account_uuid.clone();
-                    let import_name = name.clone();
-                    return iced::Task::perform(
-                        async move { capes::import_cape(&import_account_uuid, &import_name, &bytes) },
-                        move |result| Message::CapeImportFinished {
-                            account_uuid,
-                            name,
-                            result,
-                        },
-                    );
-                }
-                Ok(None) => app.notice = None,
-                Err(error) => app.notice = Some(error),
-            }
-        }
-        Message::CapeImportFinished { account_uuid, name, result } => {
-            match result {
-                Ok(collection) => {
-                    let current_uuid = wardrobe_account(app).map(|account| account.uuid.clone());
-                    if current_uuid.as_deref() == Some(account_uuid.as_str()) {
-                        app.capes_selected_id = collection.capes.last().map(|cape| cape.id.clone());
-                        app.capes_entries = collection.capes;
-                        app.capes_active_id = collection.active_cape_id;
-                        app.cape_name.clear();
-                    }
-                    let frames = app.capes_selected_id.as_ref()
-                        .and_then(|id| app.capes_entries.iter().find(|cape| &cape.id == id))
-                        .map(|cape| cape.frame_count)
-                        .unwrap_or(1);
-                    app.notice = Some(if frames > 1 {
-                        format!("Анимированный плащ «{name}» добавлен · {frames} кадров.")
-                    } else {
-                        format!("Плащ «{name}» добавлен в гардероб.")
-                    });
-                }
-                Err(error) => app.notice = Some(error),
-            }
-        }
-        Message::SelectCape(id) => {
-            if app.capes_entries.iter().any(|cape| cape.id == id) {
-                app.capes_selected_id = Some(id);
-            }
-        }
-        Message::ActivateCape(id) => {
-            let account_uuid = wardrobe_account(app).map(|account| account.uuid.clone());
-            if let Some(account_uuid) = account_uuid {
-                match capes::set_active_cape(&account_uuid, &id) {
-                    Ok(collection) => {
-                        app.capes_entries = collection.capes;
-                        app.capes_active_id = collection.active_cape_id;
-                        app.capes_selected_id = Some(id);
-                        app.notice = Some("Плащ выбран для этого игрового аккаунта.".into());
-                    }
-                    Err(error) => app.notice = Some(error),
-                }
-            }
-        }
-        Message::DeleteCape(id) => {
-            let account_uuid = wardrobe_account(app).map(|account| account.uuid.clone());
-            if let Some(account_uuid) = account_uuid {
-                match capes::delete_cape(&account_uuid, &id) {
-                    Ok(collection) => {
-                        app.capes_entries = collection.capes;
-                        app.capes_active_id = collection.active_cape_id;
-                        if app.capes_selected_id.as_deref() == Some(id.as_str()) {
-                            app.capes_selected_id = app.capes_active_id.clone()
-                                .or_else(|| app.capes_entries.first().map(|cape| cape.id.clone()));
-                        }
-                        app.notice = Some("Плащ удалён из локального гардероба.".into());
-                    }
-                    Err(error) => app.notice = Some(error),
-                }
             }
         }
         Message::SkinNameChanged(value) => app.skin_name = value,
@@ -2793,7 +2637,6 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         nav_button("download", if english { "Downloads" } else { "Загрузки" }, Page::Downloads, app.page),
         nav_button("user", if english { "Accounts" } else { "Аккаунты" }, Page::Accounts, app.page),
         nav_button("shirt", if english { "Wardrobe" } else { "Гардероб" }, Page::Wardrobe, app.page),
-        nav_button("flag", if english { "Capes" } else { "Плащи" }, Page::Capes, app.page),
         nav_button("newspaper", if english { "Updates" } else { "Новости и обновления" }, Page::News, app.page),
         nav_button("settings", if english { "Settings" } else { "Настройки" }, Page::Settings, app.page),
     ]
@@ -3083,7 +2926,6 @@ fn main_content(app: &App) -> Element<'_, Message> {
         Page::Instances => instances_page(app),
         Page::Accounts => accounts_page(app),
         Page::Wardrobe => wardrobe_page(app),
-        Page::Capes => capes_page(app),
         Page::Settings => settings_page(app),
         Page::InstanceSettings => instance_settings_page(app),
         Page::Catalog => catalog_page(app),
@@ -3793,7 +3635,7 @@ fn quick_item(
 fn version_filters_view(app: &App) -> Element<'_, Message> {
     if app.platform == PlatformChoice::Java {
         return row![
-            choice_button(
+        choice_button(
             "Релизы",
             app.show_release_versions,
             Message::SetVersionFilter(VersionFilter::Release, !app.show_release_versions),
@@ -4601,33 +4443,6 @@ fn refresh_skin_preview_cache(app: &mut App) {
     refresh_skin_preview(app);
 }
 
-fn refresh_capes(app: &mut App) {
-    let Some(account) = wardrobe_account(app) else {
-        app.capes_entries.clear();
-        app.capes_active_id = None;
-        app.capes_selected_id = None;
-        return;
-    };
-    match capes::load_collection(&account.uuid) {
-        Ok(collection) => {
-            app.capes_active_id = collection.active_cape_id.clone();
-            app.capes_entries = collection.capes;
-            if !app.capes_selected_id.as_ref().is_some_and(|id| {
-                app.capes_entries.iter().any(|cape| &cape.id == id)
-            }) {
-                app.capes_selected_id = app.capes_active_id.clone()
-                    .or_else(|| app.capes_entries.first().map(|cape| cape.id.clone()));
-            }
-        }
-        Err(error) => {
-            app.capes_entries.clear();
-            app.capes_active_id = None;
-            app.capes_selected_id = None;
-            app.notice = Some(error);
-        }
-    }
-}
-
 fn refresh_wardrobe(app: &mut App) {
     let Some(account) = wardrobe_account(app) else {
         app.wardrobe_skins.clear();
@@ -4660,209 +4475,6 @@ fn refresh_wardrobe(app: &mut App) {
             app.notice = Some(error);
         }
     }
-}
-
-fn capes_page(app: &App) -> Element<'_, Message> {
-    let accounts: Vec<_> = app.data.accounts.iter().collect();
-    if accounts.is_empty() {
-        return column![
-            section_header("GLOWSTONE CAPES", "Собственные плащи для Minecraft Java и Horizon."),
-            container(
-                column![
-                    icon("user", PURPLE, 28.0),
-                    text("Нет игровых аккаунтов").size(14).color(TEXT),
-                    text("Сначала добавь offline-профиль или войди через Microsoft в разделе «Аккаунты».")
-                        .size(10).color(MUTED),
-                    primary_button("Перейти к аккаунтам", Message::Navigate(Page::Accounts)),
-                ]
-                .spacing(10)
-                .align_x(Alignment::Center),
-            )
-            .padding(22)
-            .width(Length::Fill)
-            .style(|_| glass_style(PANEL, EDGE)),
-        ]
-        .spacing(14)
-        .into();
-    }
-
-    let mut account_picker = row![].spacing(8).width(Length::Fill);
-    for account in &accounts {
-        let active = app.wardrobe_account_id.as_deref() == Some(account.id.as_str());
-        let label = format!("{} · {}", account.name, account.kind.label());
-        account_picker = account_picker.push(
-            button(text(label).size(10).color(if active { CYAN } else { TEXT }))
-                .on_press(Message::SelectWardrobeAccount(account.id.clone()))
-                .padding([9, 13])
-                .style(move |theme, status| {
-                    let mut style = button::secondary(theme, status);
-                    style.background = Some(if active { CYAN_DARK } else { PANEL_LIGHT }.into());
-                    style.text_color = if active { CYAN } else { TEXT };
-                    style.border = Border::default().rounded(10).width(1)
-                        .color(if active { EDGE_BRIGHT } else { EDGE });
-                    style
-                }),
-        );
-    }
-
-    let Some(account) = wardrobe_account(app) else {
-        return column![
-            section_header("GLOWSTONE CAPES", "Собственные плащи для Minecraft Java и Horizon."),
-            account_picker,
-            text("Выбери игровой аккаунт.").size(10).color(MUTED),
-        ]
-        .spacing(12)
-        .into();
-    };
-
-    let import_panel = container(
-        column![
-            row![
-                icon("flag", PURPLE, 18.0),
-                text("Добавить собственный плащ").size(14).color(TEXT),
-                Space::new().width(Length::Fill),
-                status_chip("PNG / GIF · 64×32 · ДО 16 МБ", PANEL_LIGHT, MUTED),
-            ]
-            .align_y(Alignment::Center)
-            .spacing(8),
-            text("PNG добавит статичный плащ, GIF сохранит анимацию и длительность каждого кадра. Поддерживается до 120 кадров.")
-                .size(9).color(MUTED),
-            row![
-                text_input("Название (необязательно, возьмём имя файла)", &app.cape_name)
-                    .on_input(Message::CapeNameChanged)
-                    .padding(10)
-                    .size(10)
-                    .width(Length::Fill),
-                primary_button("Выбрать PNG / GIF", Message::PickCapeFile),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        ]
-        .spacing(9),
-    )
-    .padding(15)
-    .width(Length::Fill)
-    .style(|_| glass_style(PANEL, EDGE));
-
-    let mut cape_list = column![].spacing(8).width(Length::Fill);
-    if app.capes_entries.is_empty() {
-        cape_list = cape_list.push(
-            container(
-                column![
-                    icon("flag", SUBTLE, 24.0),
-                    text("Плащей пока нет").size(12).color(TEXT),
-                    text("Импортируй PNG или GIF, чтобы добавить первый плащ в гардероб.")
-                        .size(9).color(MUTED),
-                ]
-                .spacing(7)
-                .align_x(Alignment::Center),
-            )
-            .padding(22)
-            .width(Length::Fill)
-            .style(|_| glass_style(PANEL, EDGE)),
-        );
-    } else {
-        for cape in &app.capes_entries {
-            let is_active = app.capes_active_id.as_deref() == Some(cape.id.as_str());
-            let is_selected = app.capes_selected_id.as_deref() == Some(cape.id.as_str());
-            let detail = if cape.animated {
-                format!("АНИМИРОВАННЫЙ GIF · {} КАДРОВ", cape.frame_count)
-            } else {
-                "СТАТИЧНЫЙ PNG · 1 КАДР".to_owned()
-            };
-            let cape_id = cape.id.clone();
-            cape_list = cape_list.push(
-                container(
-                    row![
-                        container(icon("flag", if is_active { CYAN } else { PURPLE }, 20.0))
-                            .width(42)
-                            .height(42)
-                            .align_x(Alignment::Center)
-                            .align_y(Alignment::Center)
-                            .style(move |_| glass_style(
-                                if is_active { CYAN_DARK } else { PANEL_LIGHT },
-                                if is_selected { EDGE_BRIGHT } else { EDGE },
-                            )),
-                        column![
-                            text(cape.name.clone()).size(12).color(TEXT),
-                            text(detail).size(8).color(MUTED),
-                        ]
-                        .spacing(5),
-                        Space::new().width(Length::Fill),
-                        if is_active {
-                            status_chip("АКТИВЕН", CYAN_DARK, CYAN)
-                        } else {
-                            status_chip("В КОЛЛЕКЦИИ", PANEL_LIGHT, MUTED)
-                        },
-                        quiet_button("Выбрать", Message::SelectCape(cape_id.clone())),
-                        if is_active {
-                            quiet_button("Удалить", Message::DeleteCape(cape_id.clone()))
-                        } else {
-                            primary_button("Надеть", Message::ActivateCape(cape_id.clone()))
-                        },
-                    ]
-                    .align_y(Alignment::Center)
-                    .spacing(10),
-                )
-                .padding(12)
-                .width(Length::Fill)
-                .style(move |_| glass_style(
-                    if is_selected { CYAN_DARK } else { PANEL },
-                    if is_selected { EDGE_BRIGHT } else { EDGE },
-                )),
-            );
-        }
-    }
-
-    let selected_info: Option<Element<'_, Message>> = app.capes_selected_id.as_deref()
-        .and_then(|id| app.capes_entries.iter().find(|cape| cape.id == id))
-        .map(|cape| {
-            let description = if cape.animated {
-                format!("{} кадров · анимация GIF", cape.frame_count)
-            } else {
-                "Один статичный кадр PNG".to_owned()
-            };
-            container(
-                row![
-                    icon("check-circle", GREEN, 18.0),
-                    column![
-                        text(format!("Выбран: {}", cape.name)).size(11).color(TEXT),
-                        text(description).size(8).color(MUTED),
-                    ]
-                    .spacing(4),
-                    Space::new().width(Length::Fill),
-                    if app.capes_active_id.as_deref() == Some(cape.id.as_str()) {
-                        status_chip("АКТИВЕН", CYAN_DARK, CYAN)
-                    } else {
-                        primary_button("Сделать активным", Message::ActivateCape(cape.id.clone()))
-                    },
-                ]
-                .align_y(Alignment::Center)
-                .spacing(10),
-            )
-            .padding(12)
-            .width(Length::Fill)
-            .style(|_| glass_style(PANEL_LIGHT, EDGE))
-            .into()
-        });
-
-    column![
-        section_header("GLOWSTONE CAPES", "Собственные плащи для Minecraft Java и Horizon."),
-        account_picker,
-        import_panel,
-        text("МОЯ КОЛЛЕКЦИЯ").size(9).color(CYAN),
-        cape_list,
-        if let Some(info) = selected_info {
-            info
-        } else {
-            Space::new().height(0).into()
-        },
-        text("Сейчас плащи хранятся локально в профиле GlowstoneCL. Отображение в самой игре и синхронизация с другими игроками подключаются отдельными Java- и Horizon-модулями следующим этапом.")
-            .size(8).color(SUBTLE),
-    ]
-    .spacing(12)
-    .width(Length::Fill)
-    .into()
 }
 
 fn wardrobe_page(app: &App) -> Element<'_, Message> {

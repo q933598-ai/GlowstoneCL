@@ -1,7 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod auth;
-mod capes;
 mod curseforge;
 mod game;
 mod horizon_mods;

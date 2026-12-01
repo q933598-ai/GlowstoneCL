@@ -27,8 +27,6 @@ iced = { version = "0.14.0", default-features = false, features = [
 crust_core = "1.0.3"
 discord-rich-presence = "1.1.0"
 directories = "6.0"
-gif = "0.13.3"
-gif-dispose = "5.0.1"
 keyring = { version = "3.6", default-features = false, features = ["sync-secret-service", "windows-native", "crypto-rust"] }
 md5 = "0.7"
 png = "0.17"

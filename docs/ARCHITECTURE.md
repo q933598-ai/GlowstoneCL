@@ -117,20 +117,14 @@ The desktop crate currently contains the runtime integrations:
 - `horizon_mods.rs` — Horizon Registry search, cached icons, unsigned HMOD installation, SHA-256/revocation/manifest checks, enabled-state tracking and manifest-scoped removal;
 - `store.rs` — instance metadata, per-instance workspaces, OS credential storage, and per-account skin collections;
 - `skin_preview.rs` — textured 3D player preview built from the Minecraft skin atlas on Iced Canvas;
-- `capes.rs` — per-account cape collections, validated 64×32 PNG/GIF import, composited animated frames with per-frame timing, and active-cape selection;
 - `ui.rs` — desktop controls for authentication, launching, and the multi-account skin wardrobe.
 
 ## Skin wardrobe
 
 Skin files are stored under `skins/<profile-uuid>/` in the GlowstoneCL data directory, with a per-profile `skins.json` collection. Import validates PNG decoding, a 2 MiB file limit, and Minecraft skin dimensions (64×64 or legacy 64×32). The desktop renders the selected texture on a rotatable 3D player model assembled from the skin atlas. For Microsoft accounts, the wardrobe can download the current active profile skin and upload a selected PNG to the authenticated Minecraft Services profile using the multipart `variant` and `file` fields. Refresh tokens remain in the OS credential store; short-lived access tokens are only held in memory. For offline Java profiles, GlowstoneCL launches the ordinary game with the standalone [OfflineSkinInjector](https://github.com/NaivG/OfflineSkinInjector) Java agent. The upstream 0.1.2 JAR is downloaded into GlowstoneCL's tools directory on demand; the launcher verifies its pinned byte size and SHA-256 before use. The agent receives the selected PNG, player UUID/name, and Steve/Alex model through JVM properties and hooks authlib at runtime. It does not install a Fabric/Forge/Quilt mod or add anything to the instance's `mods/` directory, and it works independently of the selected loader when the game's authlib version is supported. OfflineSkinInjector is GPL-3.0; GlowstoneCL uses the unmodified upstream release and the JAR contains its license. Very old versions without a supported authlib hook (1.6.2 and older) are not supported. Its skin override is client-side only; other players will not automatically receive the texture. Horizon Offline does not need a Java mod or agent: its client accepts `HORIZON_OFFLINE_SKIN` and `HORIZON_OFFLINE_SKIN_MODEL`, which GlowstoneCL sets from the active local skin when starting the offline runtime.
 
-Cape assets are currently local to GlowstoneCL and are not yet rendered in-game or synchronised to other players. Java and Horizon need separate client render adapters: Java through supported loader modules, Horizon through its native client-rendering API and build pipeline. Animated frame data is shared by the launcher so both adapters can consume the same collection.
-
 The following integrations remain future work:
 
-- Java custom-cape rendering modules and version/loader compatibility;
-- Horizon native cape rendering module and native build/install pipeline;
-- optional account-backed cape synchronisation for other GlowstoneCL users;
 - CurseForge catalogue and API integration;
 - full modpack import/export and one-click Modrinth `.mrpack` installation;
 - automatic updates for installed mods;
