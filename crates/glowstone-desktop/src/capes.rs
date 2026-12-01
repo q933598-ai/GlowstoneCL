@@ -182,7 +182,8 @@ fn decode_png(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String> {
 
 fn decode_gif(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String> {
     let mut options = DecodeOptions::new();
-    options.set_color_output(ColorOutput::RGBA);
+    // Indexed frames retain the palette/transparent index needed by gif-dispose.
+    options.set_color_output(ColorOutput::Indexed);
     options.set_memory_limit(MemoryLimit::Bytes(
         NonZeroU64::new(MAX_FRAME_BYTES).expect("cape frame memory limit is non-zero"),
     ));
@@ -196,6 +197,9 @@ fn decode_gif(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String> {
         return Err("Анимированный плащ должен иметь размер кадра ровно 64×32 пикселя.".to_owned());
     }
 
+    // GIF frames are often only changed rectangles. Compose them onto the logical
+    // canvas and honour transparency plus disposal methods before saving each frame.
+    let mut screen = gif_dispose::Screen::new_decoder(&decoder);
     let mut frames = Vec::new();
     while let Some(frame) = decoder.read_next_frame()
         .map_err(|error| format!("Не удалось декодировать GIF плаща: {error}"))?
@@ -203,21 +207,17 @@ fn decode_gif(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String> {
         if frames.len() >= MAX_FRAMES {
             return Err(format!("В GIF слишком много кадров. Максимум: {MAX_FRAMES}."));
         }
-        if frame.left != 0
-            || frame.top != 0
-            || frame.width as u32 != CAPE_WIDTH
-            || frame.height as u32 != CAPE_HEIGHT
-        {
-            return Err("GIF должен содержать полноразмерные кадры 64×32 без смещений.".to_owned());
-        }
+        screen.blit_frame(frame)
+            .map_err(|error| format!("Не удалось собрать кадр GIF плаща: {error}"))?;
 
-        let bytes = frame.buffer.as_ref();
-        if bytes.len() != (CAPE_WIDTH * CAPE_HEIGHT * 4) as usize {
+        let rgba = screen.pixels_rgba();
+        let pixels = rgba.pixels()
+            .map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect::<Vec<_>>();
+        if pixels.len() != (CAPE_WIDTH * CAPE_HEIGHT) as usize {
             return Err("GIF содержит кадр с некорректным размером.".to_owned());
         }
-        let pixels = bytes.chunks_exact(4)
-            .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
-            .collect();
+
         let duration_ms = if frame.delay == 0 {
             100
         } else {
