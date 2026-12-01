@@ -4759,6 +4759,84 @@ fn capes_page(app: &App) -> Element<'_, Message> {
         .into();
     };
 
+    let selected_skin = app.wardrobe_selected_skin_id.as_deref()
+        .and_then(|id| app.wardrobe_skins.iter().find(|skin| skin.id == id))
+        .or_else(|| app.wardrobe_active_skin_id.as_deref()
+            .and_then(|id| app.wardrobe_skins.iter().find(|skin| skin.id == id)));
+    let selected_skin_texture = selected_skin
+        .and_then(|skin| app.wardrobe_skin_previews.get(&skin.id).cloned());
+    let current_cape_frame = app.cape_preview_frames
+        .get(app.cape_preview_frame_index)
+        .cloned();
+
+    let cape_preview_panel: Element<'_, Message> =
+        if let (Some(skin), Some(texture), Some(frame)) =
+            (selected_skin, selected_skin_texture, current_cape_frame)
+        {
+            container(
+                column![
+                    row![
+                        column![
+                            text("ПРЕДПРОСМОТР НА ПЕРСОНАЖЕ").size(9).color(CYAN),
+                            text(format!("Скин: {} · Плащ: {}", skin.name, app.capes_entries
+                                .iter()
+                                .find(|cape| Some(cape.id.as_str()) == app.capes_selected_id.as_deref())
+                                .map(|cape| cape.name.as_str())
+                                .unwrap_or("выбранный плащ")))
+                                .size(10).color(TEXT),
+                        ]
+                        .spacing(4),
+                        Space::new().width(Length::Fill),
+                        status_chip(
+                            if app.cape_preview_frames.len() > 1 { "GIF · АНИМАЦИЯ" } else { "PNG · СТАТИЧНЫЙ" },
+                            CYAN_DARK,
+                            CYAN,
+                        ),
+                    ]
+                    .align_y(Alignment::Center),
+                    canvas::Canvas::new(
+                        crate::skin_preview::SkinPreview::new(
+                            texture,
+                            skin.model,
+                            app.cape_preview_angle,
+                        )
+                        .with_walk_phase(app.wardrobe_walk_phase)
+                        .with_cape(Some(frame)),
+                    )
+                    .width(Length::Fill)
+                    .height(Length::Fixed(330.0)),
+                    text("Модель вращается автоматически. Потяни её мышью, чтобы рассмотреть плащ со всех сторон.")
+                        .size(9)
+                        .color(MUTED),
+                ]
+                .spacing(8),
+            )
+            .padding(12)
+            .width(Length::Fill)
+            .style(|_| glass_style(PANEL, EDGE))
+            .into()
+        } else {
+            let hint = if selected_skin.is_none() {
+                "Сначала добавь или выбери скин в разделе «Гардероб», чтобы примерить на него плащ."
+            } else if app.capes_selected_id.is_none() {
+                "Выбери плащ из коллекции или импортируй PNG/GIF — он появится на модели."
+            } else {
+                "Не удалось загрузить кадры плаща для предпросмотра. Попробуй выбрать его ещё раз."
+            };
+            container(
+                column![
+                    text("ПРЕДПРОСМОТР НА ПЕРСОНАЖЕ").size(9).color(CYAN),
+                    text(hint).size(10).color(MUTED),
+                    primary_button("Открыть гардероб", Message::Navigate(Page::Wardrobe)),
+                ]
+                .spacing(8),
+            )
+            .padding(14)
+            .width(Length::Fill)
+            .style(|_| glass_style(PANEL, EDGE))
+            .into()
+        };
+
     let import_panel = container(
         column![
             row![
