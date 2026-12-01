@@ -5016,7 +5016,7 @@ fn capes_page(app: &App) -> Element<'_, Message> {
                 row![
                     text("HORIZON OFFLINE · НАТИВНЫЙ РЕНДЕРЕР").size(9).color(CYAN),
                     Space::new().width(Length::Fill),
-                    status_chip("АКТИВНЫЙ ПЛАЩ ПОДКЛЮЧЁН", CYAN_DARK, CYAN),
+                    status_chip("ГОТОВ К ЗАПУСКУ", CYAN_DARK, CYAN),
                 ]
                 .align_y(Alignment::Center),
                 text("При запуске Horizon Offline GlowstoneCL готовит стандартный PNG 64×32 и передаёт его через HORIZON_OFFLINE_CAPE. Horizon сам рисует плащ на персонаже со своей физикой, наклоном и колыханием.")
