@@ -293,68 +293,139 @@ fn add_cape(
         return;
     }
 
-    // Reduce HD capes to Minecraft's canonical 64x32 UV atlas for the
-    // lightweight canvas preview. The gameplay texture remains untouched.
-    let mut texture = Vec::with_capacity((64 * 32) as usize);
+    // Minecraft cape textures use a 64×32 UV atlas. The outside is the
+    // 10×16 region at (1, 1); the reverse side is at (12, 1).
+    // HD textures are sampled into that canonical atlas for preview only.
+    let mut texture = vec![[0_u8; 4]; (64 * 32) as usize];
     for y in 0..32_u32 {
         for x in 0..64_u32 {
-            let source_x = ((u64::from(x) * 2 + 1) * u64::from(cape.width)
-                / (2 * 64)) as u32;
-            let source_y = ((u64::from(y) * 2 + 1) * u64::from(cape.height)
-                / (2 * 32)) as u32;
-            let index = (source_y.min(cape.height - 1) * cape.width
+            let source_x = (u64::from(x) * u64::from(cape.width) / 64) as u32;
+            let source_y = (u64::from(y) * u64::from(cape.height) / 32) as u32;
+            let source_index = (source_y.min(cape.height - 1) * cape.width
                 + source_x.min(cape.width - 1)) as usize;
-            texture.push(cape.pixels[index]);
+            texture[(y * 64 + x) as usize] = cape.pixels[source_index];
         }
     }
 
-    // Minecraft's cape is a thin 10×16×1 cuboid. Its texture is not a
-    // single image rectangle: front, back, edges, top and bottom live in
-    // separate regions of the 64×32 atlas.
-    let uv = CubeUv {
-        front: (12, 1),  // side facing the player's body
-        back: (1, 1),    // visible outside/back of the cape
-        right: (11, 1),
-        left: (0, 1),
-        top: (1, 0),
-        bottom: (11, 0),
-    };
+    // A real cape is a cloth panel, not a rigid cuboid: its upper edge stays
+    // at the shoulders while the hem hangs backwards under gravity. Each
+    // texel is projected as a small mesh cell so the cloth can bend and sway.
+    const CAPE_WIDTH: f32 = 10.0;
+    const CAPE_HEIGHT: f32 = 16.0;
+    const TOP_Y: f32 = 24.0;
+    const TOP_Z: f32 = -2.45;
+    const HEM_OFFSET_Z: f32 = 3.25;
+    const CLOTH_THICKNESS: f32 = 0.075;
 
-    // Attach the cloth just behind the torso and add a subtle bend toward
-    // the hem. A small depth keeps the two textured sides visible when the
-    // model rotates through a full turn.
-    let cloth_sway = walk_phase.sin() * 0.10;
-    let cloth_billow = walk_phase.cos() * 0.05;
-    let cape_front_z = -2.05 - cloth_sway * 0.12;
-    // add_cube stores face depth as an integer pixel count. Keep the cape's
-    // thickness at 1.0+ so its side faces are not rounded down to zero.
-    let min = Vec3 {
-        x: -5.0,
-        y: 8.0,
-        z: cape_front_z - 1.15 - cloth_billow.abs(),
-    };
-    let max = Vec3 {
-        x: 5.0,
-        y: 24.0,
-        z: cape_front_z,
-    };
+    let phase = walk_phase * 0.72;
+    for row in 0..16_u32 {
+        let p0 = row as f32 / CAPE_HEIGHT;
+        let p1 = (row + 1) as f32 / CAPE_HEIGHT;
+        let y_top = TOP_Y - row as f32;
+        let y_bottom = y_top - 1.0;
 
-    // The small depth movement gives the cloth a restrained swing while the
-    // model rotates. GIF timing is independent and still follows each frame.
-    add_cube(
-        tiles,
-        &texture,
-        yaw,
-        scale,
-        center,
-        min,
-        max,
-        uv,
-        (10, 16),
-        false,
-    );
+        let wave0 = phase + p0 * 2.7;
+        let wave1 = phase + p1 * 2.7;
+        let x_sway0 = wave0.sin() * p0 * 0.48;
+        let x_sway1 = wave1.sin() * p1 * 0.62;
+        let z_wave0 = wave0.cos() * p0 * 0.30;
+        let z_wave1 = wave1.cos() * p1 * 0.42;
+        let z_top = TOP_Z - p0 * HEM_OFFSET_Z + z_wave0;
+        let z_bottom = TOP_Z - p1 * HEM_OFFSET_Z + z_wave1;
+
+        for column in 0..10_u32 {
+            let p_left = column as f32 / CAPE_WIDTH;
+            let p_right = (column + 1) as f32 / CAPE_WIDTH;
+            let x_left_top = -5.0 + column as f32 + x_sway0;
+            let x_right_top = -5.0 + column as f32 + 1.0 + x_sway0;
+            let x_left_bottom = -5.0 + column as f32 + x_sway1;
+            let x_right_bottom = -5.0 + column as f32 + 1.0 + x_sway1;
+
+            let outer = texel(&texture, 1 + column, 1 + row, 1.0);
+            let inner = texel(&texture, 12 + (9 - column), 1 + row, 0.94);
+
+            if outer.a >= 0.02 {
+                // Outside surface: faces away from the torso and is visible
+                // immediately when the preview opens from behind.
+                push_tile(
+                    tiles,
+                    [
+                        Vec3 { x: x_right_top, y: y_top, z: z_top },
+                        Vec3 { x: x_left_top, y: y_top, z: z_top },
+                        Vec3 { x: x_left_bottom, y: y_bottom, z: z_bottom },
+                        Vec3 { x: x_right_bottom, y: y_bottom, z: z_bottom },
+                    ],
+                    outer,
+                    yaw,
+                    scale,
+                    center,
+                );
+            }
+
+            if inner.a >= 0.02 {
+                // Inner surface uses the opposite UV strip and sits just
+                // in front of the outside face, so the cloth is visible
+                // from either side as the model rotates.
+                push_tile(
+                    tiles,
+                    [
+                        Vec3 {
+                            x: x_left_top,
+                            y: y_top,
+                            z: z_top + CLOTH_THICKNESS,
+                        },
+                        Vec3 {
+                            x: x_right_top,
+                            y: y_top,
+                            z: z_top + CLOTH_THICKNESS,
+                        },
+                        Vec3 {
+                            x: x_right_bottom,
+                            y: y_bottom,
+                            z: z_bottom + CLOTH_THICKNESS,
+                        },
+                        Vec3 {
+                            x: x_left_bottom,
+                            y: y_bottom,
+                            z: z_bottom + CLOTH_THICKNESS,
+                        },
+                    ],
+                    inner,
+                    yaw,
+                    scale,
+                    center,
+                );
+            }
+
+            // Narrow side edges keep the cape from looking like a paper
+            // billboard when it is turned almost edge-on.
+            let side_color = if outer.a >= 0.02 {
+                Color::from_rgba(outer.r * 0.72, outer.g * 0.72, outer.b * 0.72, outer.a)
+            } else {
+                Color::TRANSPARENT
+            };
+            if side_color.a >= 0.02 && (column == 0 || column == 9) {
+                let x = if column == 0 { x_left_top } else { x_right_top };
+                let xb = if column == 0 { x_left_bottom } else { x_right_bottom };
+                push_tile(
+                    tiles,
+                    [
+                        Vec3 { x, y: y_top, z: z_top },
+                        Vec3 { x, y: y_top, z: z_top + CLOTH_THICKNESS },
+                        Vec3 { x: xb, y: y_bottom, z: z_bottom + CLOTH_THICKNESS },
+                        Vec3 { x: xb, y: y_bottom, z: z_bottom },
+                    ],
+                    side_color,
+                    yaw,
+                    scale,
+                    center,
+                );
+            }
+
+            let _ = (p_left, p_right);
+        }
+    }
 }
-
 fn add_front_face(
     tiles: &mut Vec<Tile>,
     texture: &[[u8; 4]],
