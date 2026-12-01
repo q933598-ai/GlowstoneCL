@@ -117,7 +117,7 @@ The desktop crate currently contains the runtime integrations:
 - `horizon_mods.rs` — Horizon Registry search, cached icons, unsigned HMOD installation, SHA-256/revocation/manifest checks, enabled-state tracking and manifest-scoped removal;
 - `store.rs` — instance metadata, per-instance workspaces, OS credential storage, and per-account skin collections;
 - `skin_preview.rs` — textured 3D player preview built from the Minecraft skin atlas on Iced Canvas;
-- `capes.rs` — per-account cape collections, validated 64×32 PNG/GIF import, composited animated frames with per-frame timing, and active-cape selection;
+- `capes.rs` — per-account cape collections, PNG/GIF import from 64×32 up to 1024×512 (2:1), preserved source resolution, composited animated frames with per-frame timing and a decoded-memory budget, and active-cape selection;
 - `ui.rs` — desktop controls for authentication, launching, and the multi-account skin wardrobe.
 
 ## Skin wardrobe
