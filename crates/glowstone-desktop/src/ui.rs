@@ -72,6 +72,8 @@ pub enum VersionFilter {
     Snapshot,
     Beta,
     Alpha,
+    HorizonStable,
+    HorizonNightly,
 }
 
 impl From<PlatformChoice> for GamePlatform {
@@ -267,6 +269,8 @@ pub struct App {
     show_snapshot_versions: bool,
     show_beta_versions: bool,
     show_alpha_versions: bool,
+    show_horizon_stable: bool,
+    show_horizon_nightly: bool,
     version_choices: Vec<game::VersionChoice>,
     version_platform: Option<GamePlatform>,
     versions_busy: bool,
@@ -425,6 +429,8 @@ impl Default for App {
             show_snapshot_versions: true,
             show_beta_versions: false,
             show_alpha_versions: false,
+            show_horizon_stable: true,
+            show_horizon_nightly: true,
             version_choices: Vec::new(),
             version_platform: None,
             versions_busy: false,
@@ -1362,6 +1368,8 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 VersionFilter::Snapshot => app.show_snapshot_versions = enabled,
                 VersionFilter::Beta => app.show_beta_versions = enabled,
                 VersionFilter::Alpha => app.show_alpha_versions = enabled,
+                VersionFilter::HorizonStable => app.show_horizon_stable = enabled,
+                VersionFilter::HorizonNightly => app.show_horizon_nightly = enabled,
             }
         }
         Message::VersionSelected(value) => {
@@ -3783,12 +3791,9 @@ fn quick_item(
 }
 
 fn version_filters_view(app: &App) -> Element<'_, Message> {
-    if app.platform != PlatformChoice::Java {
-        return Space::new().height(0).into();
-    }
-
-    row![
-        choice_button(
+    if app.platform == PlatformChoice::Java {
+        return row![
+            choice_button(
             "Релизы",
             app.show_release_versions,
             Message::SetVersionFilter(VersionFilter::Release, !app.show_release_versions),
@@ -3807,6 +3812,22 @@ fn version_filters_view(app: &App) -> Element<'_, Message> {
             "Alpha / Classic",
             app.show_alpha_versions,
             Message::SetVersionFilter(VersionFilter::Alpha, !app.show_alpha_versions),
+            ),
+        ]
+        .spacing(6)
+        .into();
+    }
+
+    row![
+        choice_button(
+            "Stable",
+            app.show_horizon_stable,
+            Message::SetVersionFilter(VersionFilter::HorizonStable, !app.show_horizon_stable),
+        ),
+        choice_button(
+            "Nightly",
+            app.show_horizon_nightly,
+            Message::SetVersionFilter(VersionFilter::HorizonNightly, !app.show_horizon_nightly),
         ),
     ]
     .spacing(6)
@@ -3819,16 +3840,19 @@ fn version_choices_view(app: &App) -> Element<'_, Message> {
         .version_choices
         .iter()
         .filter(|choice| {
-            let kind_visible = if app.platform != PlatformChoice::Java {
-                true
-            } else {
-                match choice.kind.as_str() {
+            let kind_visible = match app.platform {
+                PlatformChoice::Java => match choice.kind.as_str() {
                     "Релиз" | "Последний релиз" => app.show_release_versions,
                     "Snapshot" | "Последний snapshot" => app.show_snapshot_versions,
                     "Старая Beta" => app.show_beta_versions,
                     "Старая Alpha / Classic" => app.show_alpha_versions,
                     _ => true,
-                }
+                },
+                PlatformChoice::Horizon | PlatformChoice::HorizonOffline => match choice.kind.as_str() {
+                    "Стабильный релиз" => app.show_horizon_stable,
+                    "Nightly" => app.show_horizon_nightly,
+                    _ => true,
+                },
             };
             kind_visible && (
                 query.is_empty()
