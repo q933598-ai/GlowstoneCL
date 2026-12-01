@@ -8,7 +8,7 @@ use iced::widget::{
 use iced::{
     Alignment, Border, Color, ContentFit, Element, Length, Rectangle, Shadow, Vector,
 };
-use glowstone_core::{GameInstance, GamePlatform, InstanceState, LoaderKind};
+use glowstone_core::{ClientDistribution, GameInstance, GamePlatform, InstanceState, LoaderKind};
 
 use crate::auth::{self, DeviceCodePrompt, PollResult};
 use crate::capes;
@@ -88,6 +88,7 @@ impl From<PlatformChoice> for GamePlatform {
 pub enum Message {
     Navigate(Page),
     SelectPlatform(PlatformChoice),
+    SelectClient(ClientDistribution),
     SelectLoader(LoaderKind),
     SearchChanged(String),
     InstanceNameChanged(String),
@@ -257,6 +258,7 @@ pub enum Message {
 pub struct App {
     page: Page,
     platform: PlatformChoice,
+    client: ClientDistribution,
     loader: LoaderKind,
     search: String,
     notice: Option<String>,
@@ -420,6 +422,7 @@ impl Default for App {
         Self {
             page: Page::Home,
             platform: PlatformChoice::Java,
+            client: ClientDistribution::Vanilla,
             loader: LoaderKind::Vanilla,
             search: String::new(),
             notice: None,
@@ -737,6 +740,9 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
         }
         Message::SelectPlatform(platform) => {
             app.platform = platform;
+            if platform != PlatformChoice::Java {
+                app.client = ClientDistribution::Vanilla;
+            }
             app.loader = match platform {
                 PlatformChoice::Java => LoaderKind::Vanilla,
                 PlatformChoice::Horizon | PlatformChoice::HorizonOffline => LoaderKind::HorizonContent,
@@ -753,6 +759,11 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 game::available_versions(game_platform),
                 move |result| Message::VersionCatalogLoaded(game_platform, result),
             );
+        }
+        Message::SelectClient(client) => {
+            if client.is_valid_for(app.platform.into()) {
+                app.client = client;
+            }
         }
         Message::SelectLoader(loader) => {
             if loader.is_valid_for(app.platform.into()) {
@@ -829,6 +840,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                     app.data.instances.push(instance);
                     app.data.settings.selected_instance_id = Some(id.clone());
                     app.platform = PlatformChoice::Java;
+                    app.client = app.data.instances.last().map(|instance| instance.client).unwrap_or(ClientDistribution::Vanilla);
                     app.loader = app.data.instances.last().map(|instance| instance.loader).unwrap_or(LoaderKind::Vanilla);
                     app.page = Page::Instances;
                     app.notice = store::save(&app.data)
@@ -1444,7 +1456,9 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             let name = app.instance_name.trim().to_owned();
             let description = app.instance_description.trim().to_owned();
             let version = app.instance_version.trim().to_owned();
-            let (automatic_min, automatic_max) = if app.loader == LoaderKind::Vanilla {
+            let (automatic_min, automatic_max) = if app.loader == LoaderKind::Vanilla
+                && app.client == ClientDistribution::Vanilla
+            {
                 ("1G", "4G")
             } else {
                 ("2G", "6G")
@@ -1464,7 +1478,14 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 app.notice = Some(error);
                 return iced::Task::none();
             }
-            match store::create_instance(name, description, version, app.platform.into(), app.loader) {
+            match store::create_instance_with_client(
+                name,
+                description,
+                version,
+                app.platform.into(),
+                app.client,
+                app.loader,
+            ) {
                 Ok(instance) => {
                     let instance_id = instance.id.0.clone();
                     if let Err(error) = store::save_instance_settings(&instance_id, &settings) {
@@ -4089,6 +4110,32 @@ fn instance_creator_modal(app: &App) -> Element<'_, Message> {
     }
     loader_buttons = loader_buttons.spacing(7);
 
+    let client_selector: Element<'_, Message> = if app.platform == PlatformChoice::Java {
+        column![
+            text("Клиентская сборка").size(9).color(MUTED),
+            row![
+                choice_button(
+                    "Minecraft Vanilla",
+                    app.client == ClientDistribution::Vanilla,
+                    Message::SelectClient(ClientDistribution::Vanilla),
+                ),
+                choice_button(
+                    "Glowstone Java",
+                    app.client == ClientDistribution::Glowstone,
+                    Message::SelectClient(ClientDistribution::Glowstone),
+                ),
+            ]
+            .spacing(7),
+            text("Glowstone добавляет собственные функции клиента. Fabric, Forge и другие загрузчики ниже отвечают за сторонние моды.")
+                .size(8)
+                .color(SUBTLE),
+        ]
+        .spacing(6)
+        .into()
+    } else {
+        Space::new().height(0).into()
+    };
+
     let form = container(
         column![
             row![
@@ -4152,8 +4199,12 @@ fn instance_creator_modal(app: &App) -> Element<'_, Message> {
             .spacing(8),
             version_filters_view(app),
             version_choices_view(app),
-            text("Платформа").size(9).color(MUTED),
-            text("Загрузчик").size(9).color(MUTED),
+            client_selector,
+            text(if app.platform == PlatformChoice::Java {
+                "Загрузчик сторонних модов"
+            } else {
+                "Платформа"
+            }).size(9).color(MUTED),
             loader_buttons,
             if app.platform == PlatformChoice::Java {
                 column![
@@ -4357,6 +4408,21 @@ fn instance_card(instance: &GameInstance, selected: bool) -> Element<'static, Me
         InstanceState::Broken => "Требует проверки",
         InstanceState::Updating => "Обновляется",
     };
+    let client_label = match instance.client {
+        ClientDistribution::Vanilla => "Vanilla",
+        ClientDistribution::Glowstone => "Glowstone Java",
+    };
+    let details = if instance.platform == GamePlatform::Java {
+        format!(
+            "{} · {} · {} · {}",
+            platform,
+            instance.game_version,
+            client_label,
+            loader_label(instance.loader),
+        )
+    } else {
+        format!("{} · {} · {}", platform, instance.game_version, loader_label(instance.loader))
+    };
     let account_id = instance.id.0.clone();
     let description: Element<'static, Message> = if instance.description.trim().is_empty() {
         Space::new().height(Length::Fixed(0.0)).into()
@@ -4384,7 +4450,7 @@ fn instance_card(instance: &GameInstance, selected: bool) -> Element<'static, Me
             column![
                 text(instance.name.clone()).size(12).color(TEXT),
                 description,
-                text(format!("{} · {} · {}", platform, instance.game_version, loader_label(instance.loader)))
+                text(details)
                     .size(9)
                     .color(MUTED),
                 text(state).size(8).color(SUBTLE),
