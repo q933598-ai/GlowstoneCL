@@ -3,6 +3,7 @@ use std::sync::Arc;
 use iced::widget::canvas;
 use iced::{mouse, Color, Point, Rectangle};
 
+use crate::capes::CapeFrame;
 use crate::store::SkinModel;
 
 #[derive(Debug, Clone)]
@@ -11,15 +12,21 @@ pub struct SkinPreview {
     model: SkinModel,
     angle: f32,
     walk_phase: f32,
+    cape: Option<CapeFrame>,
 }
 
 impl SkinPreview {
     pub fn new(texture: Arc<Vec<[u8; 4]>>, model: SkinModel, angle: f32) -> Self {
-        Self { texture, model, angle, walk_phase: 0.0 }
+        Self { texture, model, angle, walk_phase: 0.0, cape: None }
     }
 
     pub fn with_walk_phase(mut self, phase: f32) -> Self {
         self.walk_phase = phase;
+        self
+    }
+
+    pub fn with_cape(mut self, cape: Option<CapeFrame>) -> Self {
+        self.cape = cape;
         self
     }
 }
@@ -130,6 +137,10 @@ impl<Message> canvas::Program<Message> for SkinPreview {
         let scale = (width / 23.0).min(height / 36.0) * 0.88;
         let center = Point::new(width * 0.5, height * 0.88);
         let yaw = 0.58 + self.angle + state.rotation;
+
+        if let Some(cape) = &self.cape {
+            add_cape(&mut tiles, cape, yaw, scale, center, self.walk_phase);
+        }
 
         let head_uv = CubeUv {
             front: (8, 8), back: (24, 8), right: (0, 8), left: (16, 8),
@@ -264,6 +275,72 @@ fn add_cube(
         tiles, texture, uv.bottom, face_width, face_depth,
         min, max, yaw, scale, center, 0.62,
     );
+}
+
+fn add_cape(
+    tiles: &mut Vec<Tile>,
+    cape: &CapeFrame,
+    yaw: f32,
+    scale: f32,
+    center: Point,
+    walk_phase: f32,
+) {
+    if cape.width < 64
+        || cape.height < 32
+        || cape.pixels.len() < cape.width as usize * cape.height as usize
+    {
+        return;
+    }
+
+    // The standard Minecraft cape atlas uses the top-left 10×16 pixels
+    // of a 64×32 texture for the visible outer face. Scale UV sampling so
+    // HD textures (for example 1024×512) retain their proportions.
+    for row in 0..16_u32 {
+        for column in 0..10_u32 {
+            let source_x = (((column as f32 + 0.5) * cape.width as f32) / 64.0)
+                .floor()
+                .min((cape.width - 1) as f32) as u32;
+            let source_y = (((row as f32 + 0.5) * cape.height as f32) / 32.0)
+                .floor()
+                .min((cape.height - 1) as f32) as u32;
+            let Some(pixel) = cape.pixels.get((source_y * cape.width + source_x) as usize) else {
+                continue;
+            };
+            if pixel[3] == 0 {
+                continue;
+            }
+
+            let color = Color::from_rgba(
+                (pixel[0] as f32 / 255.0 * 0.96).min(1.0),
+                (pixel[1] as f32 / 255.0 * 0.96).min(1.0),
+                (pixel[2] as f32 / 255.0 * 0.96).min(1.0),
+                pixel[3] as f32 / 255.0,
+            );
+
+            let x0 = -5.0 + column as f32;
+            let x1 = x0 + 1.0;
+            let y1 = 23.5 - row as f32;
+            let y0 = y1 - 1.0;
+            let row_progress = (row as f32 + 1.0) / 16.0;
+            let sway = walk_phase.sin() * row_progress * 0.72;
+            let billow = walk_phase.cos() * row_progress * 0.16;
+            let z = -2.38 - row_progress * (0.32 + sway.abs() * 0.20) - billow;
+
+            push_tile(
+                tiles,
+                [
+                    Vec3 { x: x0, y: y1, z },
+                    Vec3 { x: x1, y: y1, z },
+                    Vec3 { x: x1, y: y0, z: z - 0.015 },
+                    Vec3 { x: x0, y: y0, z: z - 0.015 },
+                ],
+                color,
+                yaw,
+                scale,
+                center,
+            );
+        }
+    }
 }
 
 fn add_front_face(
