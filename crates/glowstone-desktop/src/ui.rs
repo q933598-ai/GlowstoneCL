@@ -169,11 +169,13 @@ pub enum Message {
     CapeNameChanged(String),
     PickCapeFile,
     CapeFilePicked {
+        account_id: String,
         account_uuid: String,
         requested_name: String,
         result: Result<Option<(String, Vec<u8>)>, String>,
     },
     CapeImportFinished {
+        account_id: String,
         account_uuid: String,
         name: String,
         result: Result<capes::CapeCollection, String>,
@@ -1720,6 +1722,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 app.notice = Some("Выбранный игровой аккаунт не найден.".into());
                 return iced::Task::none();
             };
+            let account_id = account.id.clone();
             let account_uuid = account.uuid.clone();
             let requested_name = app.cape_name.clone();
             app.notice = Some("Выбери PNG или GIF с текстурой плаща 64×32.".into());
@@ -1739,13 +1742,14 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                     }
                 },
                 move |result| Message::CapeFilePicked {
+                    account_id,
                     account_uuid,
                     requested_name,
                     result,
                 },
             );
         }
-        Message::CapeFilePicked { account_uuid, requested_name, result } => {
+        Message::CapeFilePicked { account_id, account_uuid, requested_name, result } => {
             match result {
                 Ok(Some((file_name, bytes))) => {
                     let fallback_name = file_name.rsplit_once('.')
@@ -1761,6 +1765,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                     return iced::Task::perform(
                         async move { capes::import_cape(&import_account_uuid, &import_name, &bytes) },
                         move |result| Message::CapeImportFinished {
+                            account_id,
                             account_uuid,
                             name,
                             result,
@@ -1771,27 +1776,39 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 Err(error) => app.notice = Some(error),
             }
         }
-        Message::CapeImportFinished { account_uuid, name, result } => {
+        Message::CapeImportFinished { account_id, account_uuid, name, result } => {
             match result {
                 Ok(collection) => {
-                    let current_uuid = wardrobe_account(app).map(|account| account.uuid.clone());
-                    if current_uuid.as_deref() == Some(account_uuid.as_str()) {
-                        app.capes_selected_id = collection.capes.last().map(|cape| cape.id.clone());
+                    let imported_cape = collection.capes.last().cloned();
+                    let account_exists = app.data.accounts.iter().any(|account| {
+                        account.id == account_id && account.uuid == account_uuid
+                    });
+                    if account_exists {
+                        // An import belongs to the account selected when the file picker
+                        // opened. Restore that account so the newly imported cape is visible
+                        // even if the user changed the wardrobe account while importing.
+                        app.wardrobe_account_id = Some(account_id);
+                        app.capes_selected_id = imported_cape.as_ref()
+                            .map(|cape| cape.id.clone())
+                            .or_else(|| collection.active_cape_id.clone());
                         app.capes_entries = collection.capes;
                         app.capes_active_id = collection.active_cape_id;
                         app.cape_name.clear();
-                    }
-                    let frames = app.capes_selected_id.as_ref()
-                        .and_then(|id| app.capes_entries.iter().find(|cape| &cape.id == id))
-                        .map(|cape| cape.frame_count)
-                        .unwrap_or(1);
-                    app.notice = Some(if frames > 1 {
-                        format!("Анимированный плащ «{name}» добавлен · {frames} кадров.")
+                        let frames = imported_cape.as_ref()
+                            .map(|cape| cape.frame_count)
+                            .unwrap_or(1);
+                        app.notice = Some(if frames > 1 {
+                            format!("Анимированный плащ «{name}» добавлен · {frames} кадров.")
+                        } else {
+                            format!("Плащ «{name}» добавлен в гардероб.")
+                        });
                     } else {
-                        format!("Плащ «{name}» добавлен в гардероб.")
-                    });
+                        app.notice = Some(format!(
+                            "Плащ «{name}» сохранён, но исходный игровой аккаунт больше не найден. Выбери аккаунт заново."
+                        ));
+                    }
                 }
-                Err(error) => app.notice = Some(error),
+                Err(error) => app.notice = Some(format!("Не удалось импортировать плащ: {error}")),
             }
         }
         Message::SelectCape(id) => {
@@ -4826,6 +4843,14 @@ fn capes_page(app: &App) -> Element<'_, Message> {
         section_header("GLOWSTONE CAPES", "Собственные плащи для Minecraft Java и Horizon."),
         account_picker,
         import_panel,
+        if let Some(notice) = &app.notice {
+            container(text(notice.clone()).size(9).color(TEXT))
+                .padding(10)
+                .width(Length::Fill)
+                .style(|_| glass_style(CYAN_DARK, EDGE_BRIGHT))
+        } else {
+            Space::new().height(0)
+        },
         text("МОЯ КОЛЛЕКЦИЯ").size(9).color(CYAN),
         cape_list,
         if let Some(info) = selected_info {
