@@ -5136,6 +5136,7 @@ fn capes_page(app: &App) -> Element<'_, Message> {
                     ]
                     .spacing(4),
                     Space::new().width(Length::Fill),
+                    quiet_button("Скопировать файл для игры", Message::CopyCapeSourcePath),
                     if app.capes_active_id.as_deref() == Some(cape.id.as_str()) {
                         status_chip("АКТИВЕН", CYAN_DARK, CYAN)
                     } else {
