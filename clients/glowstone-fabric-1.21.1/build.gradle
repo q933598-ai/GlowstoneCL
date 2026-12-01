@@ -5,11 +5,6 @@ plugins {
 version = project.mod_version
 group = project.maven_group
 
-loom {
-    mixin {
-        defaultRefmapName = "glowstone.refmap.json"
-    }
-}
 
 base {
     archivesName = project.archives_base_name
