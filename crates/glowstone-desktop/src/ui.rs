@@ -4848,8 +4848,9 @@ fn capes_page(app: &App) -> Element<'_, Message> {
                 .padding(10)
                 .width(Length::Fill)
                 .style(|_| glass_style(CYAN_DARK, EDGE_BRIGHT))
+                .into()
         } else {
-            Space::new().height(0)
+            Space::new().height(0).into()
         },
         text("МОЯ КОЛЛЕКЦИЯ").size(9).color(CYAN),
         cape_list,
