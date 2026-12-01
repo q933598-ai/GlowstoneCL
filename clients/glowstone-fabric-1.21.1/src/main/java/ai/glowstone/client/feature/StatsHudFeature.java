@@ -1,16 +1,16 @@
 package ai.glowstone.client.feature;
 
+import ai.glowstone.client.GlowstoneClient;
 import ai.glowstone.core.feature.ClientModule;
 import ai.glowstone.core.feature.FeatureCategory;
 import ai.glowstone.core.setting.Setting;
 import ai.glowstone.core.setting.SettingCodecs;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 import net.minecraft.core.BlockPos;
 
 /**
- * A small FPS and coordinate HUD backed by settings from Glowstone Core.
+ * A small FPS and coordinate HUD which moves up when the brand panel is disabled.
  */
 public final class StatsHudFeature extends ClientModule {
     private final Setting<Boolean> showFps = new Setting<Boolean>(
@@ -53,13 +53,14 @@ public final class StatsHudFeature extends ClientModule {
                 return;
             }
 
+            int y = GlowstoneClient.isModuleEnabled("brand_hud") ? 31 : 8;
             int line = 0;
             if (showFps.value()) {
                 graphics.drawString(
                     minecraft.font,
-                    Component.literal("FPS " + minecraft.getFps()),
+                    "FPS " + minecraft.getFps(),
                     8,
-                    31 + line++ * 11,
+                    y + line++ * 11,
                     0xFFE9EDF2,
                     true
                 );
@@ -75,9 +76,9 @@ public final class StatsHudFeature extends ClientModule {
                 );
                 graphics.drawString(
                     minecraft.font,
-                    Component.literal(coordinates),
+                    coordinates,
                     8,
-                    31 + line * 11,
+                    y + line * 11,
                     0xFFE9EDF2,
                     true
                 );

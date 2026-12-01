@@ -1,5 +1,6 @@
 package ai.glowstone.client.feature;
 
+import ai.glowstone.client.hud.ArmorHudLayout;
 import ai.glowstone.core.feature.ClientModule;
 import ai.glowstone.core.feature.FeatureCategory;
 import ai.glowstone.core.setting.Setting;
@@ -10,7 +11,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Minimal Feather-style armor status: only equipped pieces are shown as item icons.
+ * Feather-style equipment HUD. Each worn piece is rendered in its own draggable cell.
  */
 public final class ArmorHudFeature extends ClientModule {
     private static final EquipmentSlot[] DISPLAY_ORDER = {
@@ -23,7 +24,7 @@ public final class ArmorHudFeature extends ClientModule {
     private final Setting<Boolean> showDurability = new Setting<Boolean>(
         "show_durability",
         "Show durability",
-        "Shows Minecraft's small durability indicator below each equipped item.",
+        "Shows the usual Minecraft durability indicator in each armor cell.",
         true,
         SettingCodecs.BOOLEAN
     );
@@ -32,7 +33,7 @@ public final class ArmorHudFeature extends ClientModule {
         super(
             "armor_hud",
             "Armor Status",
-            "Shows only the armor pieces you are currently wearing.",
+            "Shows each equipped armor piece in its own movable inventory-style cell.",
             FeatureCategory.HUD,
             true
         );
@@ -51,38 +52,29 @@ public final class ArmorHudFeature extends ClientModule {
                 return;
             }
 
-            int equippedCount = 0;
-            for (EquipmentSlot slot : DISPLAY_ORDER) {
-                if (!minecraft.player.getItemBySlot(slot).isEmpty()) {
-                    equippedCount++;
-                }
-            }
-            if (equippedCount == 0) {
-                return;
-            }
+            int screenWidth = minecraft.getWindow().getGuiScaledWidth();
+            int screenHeight = minecraft.getWindow().getGuiScaledHeight();
 
-            // Compact strip centered just above the hotbar. No empty slots,
-            // labels, large tiles, or separate cards.
-            int itemSpacing = 20;
-            int totalWidth = equippedCount * itemSpacing;
-            int startX = (minecraft.getWindow().getGuiScaledWidth() - totalWidth) / 2;
-            int top = minecraft.getWindow().getGuiScaledHeight() - 49;
-
-            graphics.fill(startX - 3, top - 3, startX + totalWidth + 1, top + 20, 0x70070A0F);
-
-            int visibleIndex = 0;
             for (EquipmentSlot slot : DISPLAY_ORDER) {
                 ItemStack stack = minecraft.player.getItemBySlot(slot);
                 if (stack.isEmpty()) {
                     continue;
                 }
 
-                int x = startX + visibleIndex * itemSpacing;
-                graphics.renderItem(stack, x + 2, top);
+                int x = ArmorHudLayout.x(slot, screenWidth);
+                int y = ArmorHudLayout.y(slot, screenHeight);
+                graphics.fill(x, y, x + ArmorHudLayout.CELL_SIZE, y + ArmorHudLayout.CELL_SIZE, 0x990B1017);
+                graphics.fill(x, y, x + ArmorHudLayout.CELL_SIZE, y + 1, 0xAA8290A2);
+                graphics.fill(x, y + ArmorHudLayout.CELL_SIZE - 1, x + ArmorHudLayout.CELL_SIZE,
+                    y + ArmorHudLayout.CELL_SIZE, 0xAA8290A2);
+                graphics.fill(x, y, x + 1, y + ArmorHudLayout.CELL_SIZE, 0xAA8290A2);
+                graphics.fill(x + ArmorHudLayout.CELL_SIZE - 1, y, x + ArmorHudLayout.CELL_SIZE,
+                    y + ArmorHudLayout.CELL_SIZE, 0xAA8290A2);
+
+                graphics.renderItem(stack, x + 3, y + 3);
                 if (showDurability.value()) {
-                    graphics.renderItemDecorations(minecraft.font, stack, x + 2, top);
+                    graphics.renderItemDecorations(minecraft.font, stack, x + 3, y + 3);
                 }
-                visibleIndex++;
             }
         });
     }
