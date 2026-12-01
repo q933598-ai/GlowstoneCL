@@ -4129,6 +4129,9 @@ fn instance_creator_modal(app: &App) -> Element<'_, Message> {
             text("Glowstone добавляет собственные функции клиента. Fabric, Forge и другие загрузчики ниже отвечают за сторонние моды.")
                 .size(8)
                 .color(SUBTLE),
+            text("Режим предварительной настройки: запуск станет доступен после установки клиентского runtime.")
+                .size(8)
+                .color(ORANGE),
         ]
         .spacing(6)
         .into()
@@ -4431,6 +4434,8 @@ fn instance_card(instance: &GameInstance, selected: bool) -> Element<'static, Me
     };
     let mods_action: Element<'static, Message> = if supports_mod_catalog(instance) {
         quiet_button("Моды", Message::OpenInstanceMods(account_id.clone()))
+    } else if instance.client == ClientDistribution::Glowstone {
+        status_chip("GLOWSTONE", CYAN_DARK, CYAN)
     } else {
         status_chip("VANILLA", PANEL_LIGHT, MUTED)
     };

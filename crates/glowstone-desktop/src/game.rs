@@ -25,7 +25,7 @@ use tokio::process::Command as TokioCommand;
 use crate::auth;
 use crate::capes;
 use crate::store::{self, AccountKind, AccountProfile, SkinModel};
-use glowstone_core::{GameInstance, GamePlatform, LoaderKind};
+use glowstone_core::{ClientDistribution, GameInstance, GamePlatform, LoaderKind};
 
 const HORIZON_NIGHTLY_API: &str =
     "https://api.github.com/repos/horizon-rust/horizon/releases/tags/nightly";
@@ -283,6 +283,12 @@ pub async fn launch_instance(
     push_launch_log(&log, format!("Подготовка запуска: {} · {} · {}", instance.name, instance.game_version, instance.platform.label()));
     instance.validate()
         .map_err(|error| format!("Параметры сборки некорректны: {error}"))?;
+    if instance.client == ClientDistribution::Glowstone {
+        return Err(
+            "Glowstone Java пока нельзя запустить: клиентский runtime и адаптеры версий ещё разрабатываются. Профиль уже сохранён; для игры сейчас используй сборку Minecraft Vanilla или сборку с Fabric/Forge."
+                .to_owned(),
+        );
+    }
     let data_root = store::app_data_dir()?;
     let instance_dir = store::instance_directory(&instance.id.0)?;
     fs::create_dir_all(&instance_dir)

@@ -3,7 +3,7 @@
 //! into GlowstoneCL's plain-text launcher state.
 use std::path::{Path, PathBuf};
 
-use glowstone_core::{ClientDistribution, GameInstance, GamePlatform, LoaderKind};
+use glowstone_core::{GameInstance, GamePlatform, LoaderKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha1::{Digest, Sha1};
@@ -362,6 +362,7 @@ pub fn remove(instance_id: &str, mod_id: u32, file_id: u32) -> Result<Vec<Instal
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glowstone_core::ClientDistribution;
 
     #[test]
     fn only_accepts_plain_jar_file_names() {

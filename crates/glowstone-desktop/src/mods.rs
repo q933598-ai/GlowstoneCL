@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use tokio::task::JoinSet;
 
-use glowstone_core::{ClientDistribution, GameInstance, GamePlatform, LoaderKind};
+use glowstone_core::{GameInstance, GamePlatform, LoaderKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha1::Sha1;
@@ -867,6 +867,7 @@ pub fn remove(instance_id: &str, project_id: &str) -> Result<Vec<InstalledMod>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glowstone_core::ClientDistribution;
 
     fn profile(client: ClientDistribution, loader: LoaderKind) -> GameInstance {
         GameInstance {
