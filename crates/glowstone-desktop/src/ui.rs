@@ -11,6 +11,7 @@ use iced::{
 use glowstone_core::{GameInstance, GamePlatform, InstanceState, LoaderKind};
 
 use crate::auth::{self, DeviceCodePrompt, PollResult};
+use crate::capes;
 use crate::curseforge;
 use crate::game::{self, LaunchOutcome};
 use crate::modpacks;
