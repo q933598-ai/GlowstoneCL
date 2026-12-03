@@ -121,9 +121,14 @@ public final class GlowstoneMenuScreen extends Screen {
 
                 graphics.fill(rightX, rowY, rightX + rightWidth, rowY + 22, 0xFF202833);
                 String settingName = fitText(setting.displayName(), font, Math.max(1, rightWidth - 66));
-                String value = setting.id().equals("highlight_color")
-                    ? ai.glowstone.client.feature.AppleSkinHudFeature.colorName((Integer) setting.value())
-                    : String.valueOf(setting.value());
+                String value;
+                if (setting.id().equals("highlight_color")) {
+                    value = ai.glowstone.client.feature.AppleSkinHudFeature.colorName((Integer) setting.value());
+                } else if (setting.id().equals("minimap_range")) {
+                    value = setting.value() + " blocks";
+                } else {
+                    value = String.valueOf(setting.value());
+                }
                 String fittedValue = fitText(value, font, Math.max(1, rightWidth - font.width(settingName) - 22));
                 graphics.drawString(font, Component.literal(settingName), rightX + 7, rowY + 7, 0xFFE2E8F0, true);
                 graphics.drawString(font, Component.literal(fittedValue),
@@ -247,7 +252,22 @@ public final class GlowstoneMenuScreen extends Screen {
             setBoolean(setting, !((Boolean) current));
         } else if (current instanceof Integer) {
             int value = (Integer) current;
-            int next = setting.id().equals("highlight_color") ? (value + 1) % 6 : (value >= 100 ? 0 : Math.min(100, value + 10));
+            int next;
+            if (setting.id().equals("highlight_color")) {
+                next = (value + 1) % 6;
+            } else if (setting.id().equals("minimap_range")) {
+                int[] ranges = {128, 192, 256, 384, 512, 768, 1024};
+                int index = 0;
+                for (int i = 0; i < ranges.length; i++) {
+                    if (ranges[i] == value) {
+                        index = i;
+                        break;
+                    }
+                }
+                next = ranges[(index + 1) % ranges.length];
+            } else {
+                next = value >= 100 ? 0 : Math.min(100, value + 10);
+            }
             setInteger(setting, next);
         }
     }

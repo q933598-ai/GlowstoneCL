@@ -143,7 +143,7 @@ A custom Microsoft Application (client) ID is optional. GlowstoneCL uses CrustCo
 
 ## Third-party components
 
-Offline Java skin rendering uses the separate [OfflineSkinInjector](https://github.com/NaivG/OfflineSkinInjector) project (GPL-3.0). GlowstoneCL downloads its unmodified upstream release JAR at runtime and verifies its SHA-256; the JAR includes the GPL-3.0 license. See the upstream repository for its source and compatibility table. Horizon Offline uses its own built-in local-skin interface and does not need this agent.
+The F5 local-player nameplate visibility hook is adapted from [Fix85/SelfNametag](https://github.com/Fix85/SelfNametag) (MIT); the copyright notice and full license text are in [THIRD_PARTY_NOTICES.md](clients/glowstone-fabric-1.21.1/THIRD_PARTY_NOTICES.md). Offline Java skin rendering uses the separate [OfflineSkinInjector](https://github.com/NaivG/OfflineSkinInjector) project (GPL-3.0). GlowstoneCL downloads its unmodified upstream release JAR at runtime and verifies its SHA-256; the JAR includes the GPL-3.0 license. See the upstream repository for its source and compatibility table. Horizon Offline uses its own built-in local-skin interface and does not need this agent.
 
 ## Licensing
 

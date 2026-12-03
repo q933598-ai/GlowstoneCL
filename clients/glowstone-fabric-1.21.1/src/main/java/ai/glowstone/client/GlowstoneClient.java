@@ -12,7 +12,6 @@ import ai.glowstone.client.screen.GlowstoneHudEditorScreen;
 import ai.glowstone.client.screen.GlowstoneMenuScreen;
 import ai.glowstone.client.screen.GlowstoneWaypointScreen;
 import ai.glowstone.client.waypoint.WaypointManager;
-import ai.glowstone.client.waypoint.XaeroWaypointCompat;
 import ai.glowstone.core.feature.ClientModule;
 import ai.glowstone.core.feature.FeatureRegistry;
 import net.fabricmc.api.ClientModInitializer;
@@ -28,7 +27,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public final class GlowstoneClient implements ClientModInitializer {
-    public static final String VERSION = "0.1.6";
+    public static final String VERSION = "0.1.7";
     private static final Logger LOGGER = LoggerFactory.getLogger("Glowstone");
     private static final FeatureRegistry FEATURES = new FeatureRegistry();
 
@@ -57,7 +56,6 @@ public final class GlowstoneClient implements ClientModInitializer {
             "key.glowstone.add_waypoint", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F8, "category.glowstone"));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            XaeroWaypointCompat.tick(client);
             while (openMenuKey.consumeClick()) {
                 client.setScreen(client.screen instanceof GlowstoneMenuScreen ? null : new GlowstoneMenuScreen());
             }
