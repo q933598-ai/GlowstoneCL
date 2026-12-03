@@ -1,6 +1,7 @@
 package ai.glowstone.client.screen;
 
 import ai.glowstone.client.GlowstoneClient;
+import ai.glowstone.client.config.GlowstoneConfig;
 import ai.glowstone.core.feature.ClientModule;
 import ai.glowstone.core.setting.Setting;
 import net.minecraft.client.gui.Font;
@@ -189,6 +190,7 @@ public final class GlowstoneMenuScreen extends Screen {
                 selectedModuleId = module.id();
                 if (mouseX >= leftX + leftWidth - 40) {
                     module.setEnabled(!module.isEnabled());
+                    GlowstoneConfig.save(GlowstoneClient.features());
                 }
                 return true;
             }
@@ -205,6 +207,7 @@ public final class GlowstoneMenuScreen extends Screen {
                 }
                 if (inside(mouseX, mouseY, rightX, rowY, rightX + rightWidth, rowY + 22)) {
                     cycleSetting(setting);
+                    GlowstoneConfig.save(GlowstoneClient.features());
                     return true;
                 }
                 index++;

@@ -17,16 +17,34 @@ public final class AppleSkinHudFeature extends ClientModule {
     };
     private static final String[] COLOR_NAMES = {"Red", "Orange", "Gold", "Mint", "Cyan", "Purple"};
     private static final int SATURATION_COLOR = 0xFFFFC84B;
+
+    /*
+     * A 9x9 pixel silhouette of the hunger icon. Drawing only its edge pixels
+     * keeps the saturation indicator on the meat icon itself instead of making
+     * a yellow rectangular frame around the whole HUD slot.
+     */
+    private static final int[] FOOD_ICON_MASK = {
+        0b000001100,
+        0b000111100,
+        0b001111110,
+        0b011111111,
+        0b011111110,
+        0b001111100,
+        0b000111000,
+        0b001110000,
+        0b011000000
+    };
+
     private static AppleSkinHudFeature instance;
 
     private final Setting<Boolean> showSaturation = new Setting<Boolean>(
         "show_saturation", "Show saturation",
-        "Draws golden outlines around the hunger icons backed by hidden saturation.",
+        "Draws a golden outline that follows the hunger icon and shows stored saturation.",
         true, SettingCodecs.BOOLEAN
     );
     private final Setting<Boolean> showFoodPreview = new Setting<Boolean>(
         "show_food_preview", "Show food preview",
-        "Flashes the hunger icons and partial fill that the held food would restore.",
+        "Highlights the hunger icons and partial fill that the held food would restore.",
         true, SettingCodecs.BOOLEAN
     );
     private final Setting<Integer> highlightColor = new Setting<Integer>(
@@ -87,8 +105,10 @@ public final class AppleSkinHudFeature extends ClientModule {
             for (int index = 0; index < 10; index++) {
                 float amount = Math.max(0.0F, Math.min(1.0F, saturationToShow / 2.0F - index));
                 if (amount <= 0.0F) continue;
+
                 int x = right - 9 - index * 8;
-                drawSaturationOutline(graphics, x, top, amount);
+                int alpha = 0x35 + Math.round(amount * 0xC0);
+                drawFoodIconOutline(graphics, x, top, SATURATION_COLOR, alpha);
             }
         }
 
@@ -106,34 +126,34 @@ public final class AppleSkinHudFeature extends ClientModule {
             int amount = filledAfterEating - alreadyFull;
             if (amount <= 0) continue;
 
-            float fraction = amount / 2.0F;
             int x = right - 9 - index * 8;
-            drawFoodPreview(graphics, x, top, fraction, color, alpha);
+            drawFoodIconOutline(graphics, x, top, color, alpha);
         }
     }
 
-    private static void drawSaturationOutline(GuiGraphics graphics, int x, int y, float amount) {
-        int alpha = amount >= 0.99F ? 0xF5 : 0xB0 + Math.round(amount * 0x40);
-        int color = (alpha << 24) | (SATURATION_COLOR & 0x00FFFFFF);
-        if (amount >= 0.99F) {
-            graphics.renderOutline(x, y, 9, 9, color);
-        } else {
-            int width = Math.max(1, Math.round(7.0F * amount));
-            graphics.fill(x + 1, y + 1, x + 1 + width, y + 2, color);
-            graphics.fill(x + 1, y + 7, x + 1 + width, y + 8, color);
-            graphics.fill(x + 1, y + 2, x + 2, y + 7, color);
+    private static void drawFoodIconOutline(GuiGraphics graphics, int x, int y, int color, int alpha) {
+        int safeAlpha = Math.max(0x20, Math.min(0xFF, alpha));
+        int tinted = (safeAlpha << 24) | (color & 0x00FFFFFF);
+
+        for (int pixelY = 0; pixelY < FOOD_ICON_MASK.length; pixelY++) {
+            for (int pixelX = 0; pixelX < 9; pixelX++) {
+                if (!isFoodPixel(pixelX, pixelY)) continue;
+
+                boolean edge = !isFoodPixel(pixelX - 1, pixelY)
+                    || !isFoodPixel(pixelX + 1, pixelY)
+                    || !isFoodPixel(pixelX, pixelY - 1)
+                    || !isFoodPixel(pixelX, pixelY + 1);
+                if (edge) {
+                    graphics.fill(x + pixelX, y + pixelY,
+                        x + pixelX + 1, y + pixelY + 1, tinted);
+                }
+            }
         }
     }
 
-    private static void drawFoodPreview(
-        GuiGraphics graphics, int x, int y, float fraction, int color, int alpha
-    ) {
-        int fillAlpha = Math.max(0x20, Math.min(0xD0, alpha));
-        int tinted = (fillAlpha << 24) | (color & 0x00FFFFFF);
-        int fillWidth = Math.max(1, Math.round(7.0F * fraction));
-        graphics.fill(x + 1, y + 1, x + 1 + fillWidth, y + 8, tinted);
-        graphics.renderOutline(x, y, 9, 9, color);
-        graphics.fill(x + 1, y + 1, x + 8, y + 2, 0xCCFFFFFF);
+    private static boolean isFoodPixel(int x, int y) {
+        if (x < 0 || x >= 9 || y < 0 || y >= FOOD_ICON_MASK.length) return false;
+        return (FOOD_ICON_MASK[y] & (1 << (8 - x))) != 0;
     }
 
     @Override

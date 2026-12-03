@@ -13,13 +13,8 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * World-space waypoint markers. Each saved point gets a visible beacon pillar
- * and a camera-facing name/distance label; vanilla map items are not modified.
- */
+/** World-space waypoint markers with a readable name, distance and custom color. */
 public final class WaypointFeature extends ClientModule {
-    private static final int COLOR_TEXT = 0xFFFFE6B5;
-
     private final Setting<Boolean> showDistance = new Setting<Boolean>(
         "show_distance", "Show distance",
         "Displays the distance in blocks beneath each world waypoint label.",
@@ -27,13 +22,13 @@ public final class WaypointFeature extends ClientModule {
     );
     private final Setting<Boolean> showBeam = new Setting<Boolean>(
         "show_beam", "Show waypoint beam",
-        "Draws a tall glowing marker above each saved waypoint.",
+        "Draws a slim, waypoint-colored beacon above each saved point.",
         true, SettingCodecs.BOOLEAN
     );
     private final Setting<Integer> renderDistance = new Setting<Integer>(
         "render_distance", "World marker distance",
         "Maximum distance for world waypoint markers.",
-        1024, SettingCodecs.INTEGER, value -> value >= 64 && value <= 4096
+        4096, SettingCodecs.INTEGER, value -> value >= 64 && value <= 4096
     );
 
     private final List<RenderWaypoint> worldRenderCache = new ArrayList<RenderWaypoint>(16);
@@ -45,7 +40,7 @@ public final class WaypointFeature extends ClientModule {
 
     public WaypointFeature() {
         super("waypoints", "Waypoints",
-            "Shows saved points directly in the world with tall beacons and distance labels.",
+            "Shows saved points in the world with colored markers, names and distances.",
             FeatureCategory.VISUAL, true);
         registerSetting(showDistance);
         registerSetting(showBeam);
@@ -63,10 +58,11 @@ public final class WaypointFeature extends ClientModule {
             refreshWorldRenderCache(minecraft, context.world().dimension().location().toString());
             for (RenderWaypoint waypoint : worldRenderCache) {
                 if (showBeam.value()) {
-                    WorldLabelRenderer.drawWaypointBeam(context, waypoint.position);
+                    WorldLabelRenderer.drawWaypointBeam(context, waypoint.position, waypoint.color);
                 }
                 WorldLabelRenderer.draw(
-                    context, waypoint.labelPosition, waypoint.label, COLOR_TEXT, waypoint.textWidth
+                    context, waypoint.labelPosition, waypoint.label,
+                    waypoint.color, waypoint.textWidth, waypoint.labelScale
                 );
             }
         });
@@ -94,16 +90,21 @@ public final class WaypointFeature extends ClientModule {
                 waypoint.x(), waypoint.y(), waypoint.z());
             if (distanceSquared > maximumSquared) continue;
 
+            double distance = Math.sqrt(distanceSquared);
             String label = "◆ " + waypoint.name();
             if (includeDistance) {
-                label += "  ·  " + Math.round(Math.sqrt(distanceSquared)) + "m";
+                label += "  ·  " + Math.round(distance) + "m";
             }
             Vec3 center = new Vec3(waypoint.x() + 0.5, waypoint.y(), waypoint.z() + 0.5);
+            // Compensate for perspective at long range without making nearby labels oversized.
+            float labelScale = (float) Math.min(0.24, 0.035 + distance * 0.00005);
             worldRenderCache.add(new RenderWaypoint(
                 center,
-                center.add(0.0, 24.5, 0.0),
+                center.add(0.0, 2.7, 0.0),
                 label,
-                minecraft.font.width(label)
+                minecraft.font.width(label),
+                waypoint.color(),
+                labelScale
             ));
         }
 
@@ -119,12 +120,19 @@ public final class WaypointFeature extends ClientModule {
         private final Vec3 labelPosition;
         private final String label;
         private final int textWidth;
+        private final int color;
+        private final float labelScale;
 
-        private RenderWaypoint(Vec3 position, Vec3 labelPosition, String label, int textWidth) {
+        private RenderWaypoint(
+            Vec3 position, Vec3 labelPosition, String label,
+            int textWidth, int color, float labelScale
+        ) {
             this.position = position;
             this.labelPosition = labelPosition;
             this.label = label;
             this.textWidth = textWidth;
+            this.color = color;
+            this.labelScale = labelScale;
         }
     }
 }

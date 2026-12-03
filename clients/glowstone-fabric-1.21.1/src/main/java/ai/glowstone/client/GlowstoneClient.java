@@ -1,5 +1,6 @@
 package ai.glowstone.client;
 
+import ai.glowstone.client.config.GlowstoneConfig;
 import ai.glowstone.client.feature.ArmorHudFeature;
 import ai.glowstone.client.feature.AppleSkinHudFeature;
 import ai.glowstone.client.feature.BrandHudFeature;
@@ -17,6 +18,7 @@ import ai.glowstone.client.waypoint.WaypointManager;
 import ai.glowstone.core.feature.ClientModule;
 import ai.glowstone.core.feature.FeatureRegistry;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
@@ -49,6 +51,10 @@ public final class GlowstoneClient implements ClientModInitializer {
         FEATURES.register(new CpsHudFeature());
         FEATURES.register(new EnchantmentGlowFeature());
         FEATURES.register(new CapeFeature());
+
+        // Restore enabled states and typed module settings before the first HUD frame.
+        GlowstoneConfig.load(FEATURES);
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> GlowstoneConfig.save(FEATURES));
 
         openMenuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
             "key.glowstone.open_menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.glowstone"));

@@ -11,7 +11,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** Camera-facing world text and the visible world-space waypoint beacon. */
+/** Camera-facing world text and compact, color-coded waypoint markers. */
 public final class WorldLabelRenderer {
     private WorldLabelRenderer() {
     }
@@ -21,11 +21,18 @@ public final class WorldLabelRenderer {
     ) {
         if (text == null || text.isEmpty()) return;
         Minecraft minecraft = Minecraft.getInstance();
-        draw(context, worldPosition, text, color, minecraft.font.width(text));
+        draw(context, worldPosition, text, color, minecraft.font.width(text), 0.035F);
     }
 
     public static void draw(
         WorldRenderContext context, Vec3 worldPosition, String text, int color, int textWidth
+    ) {
+        draw(context, worldPosition, text, color, textWidth, 0.035F);
+    }
+
+    public static void draw(
+        WorldRenderContext context, Vec3 worldPosition, String text,
+        int color, int textWidth, float labelScale
     ) {
         PoseStack matrices = context.matrixStack();
         var buffers = context.consumers();
@@ -41,20 +48,23 @@ public final class WorldLabelRenderer {
                 worldPosition.z - camera.z
             );
             matrices.mulPose(context.camera().rotation());
-            matrices.scale(-0.025F, -0.025F, 0.025F);
+            float scale = Math.max(0.035F, Math.min(0.24F, labelScale));
+            matrices.scale(-scale, -scale, scale);
 
             float left = -textWidth / 2.0F;
             minecraft.font.drawInBatch(
-                text, left, 0.0F, color, false, matrices.last().pose(),
-                buffers, Font.DisplayMode.SEE_THROUGH, 0xE0101116, LightTexture.FULL_BRIGHT
+                text, left, 0.0F, color, true, matrices.last().pose(),
+                buffers, Font.DisplayMode.SEE_THROUGH, 0xB8000000, LightTexture.FULL_BRIGHT
             );
         } finally {
             matrices.popPose();
         }
     }
 
-    /** Renders a narrow, tall beacon and a cap at the waypoint's exact position. */
-    public static void drawWaypointBeam(WorldRenderContext context, Vec3 worldPosition) {
+    /** Draws a compact, waypoint-colored beacon and a distinct marker at ground level. */
+    public static void drawWaypointBeam(
+        WorldRenderContext context, Vec3 worldPosition, int color
+    ) {
         PoseStack matrices = context.matrixStack();
         var buffers = context.consumers();
         if (matrices == null || buffers == null) return;
@@ -68,19 +78,32 @@ public final class WorldLabelRenderer {
                 worldPosition.z - camera.z
             );
             VertexConsumer lines = buffers.getBuffer(RenderType.lines());
-            // Two close outlines create a brighter beacon core without a texture dependency.
+            float red = ((color >> 16) & 0xFF) / 255.0F;
+            float green = ((color >> 8) & 0xFF) / 255.0F;
+            float blue = (color & 0xFF) / 255.0F;
+
             LevelRenderer.renderLineBox(
                 matrices, lines,
-                new AABB(-0.13, 0.0, -0.13, 0.13, 24.0, 0.13),
-                1.0F, 0.58F, 0.16F, 0.98F
+                new AABB(-0.035, 0.15, -0.035, 0.035, 7.5, 0.035),
+                red, green, blue, 0.86F
             );
             LevelRenderer.renderLineBox(
                 matrices, lines,
-                new AABB(-0.22, 23.55, -0.22, 0.22, 24.0, 0.22),
-                1.0F, 0.82F, 0.42F, 1.0F
+                new AABB(-0.22, 2.10, -0.22, 0.22, 2.52, 0.22),
+                red, green, blue, 1.0F
+            );
+            LevelRenderer.renderLineBox(
+                matrices, lines,
+                new AABB(-0.18, 0.0, -0.18, 0.18, 0.35, 0.18),
+                red, green, blue, 1.0F
             );
         } finally {
             matrices.popPose();
         }
+    }
+
+    /** Backwards-compatible default-color overload. */
+    public static void drawWaypointBeam(WorldRenderContext context, Vec3 worldPosition) {
+        drawWaypointBeam(context, worldPosition, 0xFFFFD166);
     }
 }
