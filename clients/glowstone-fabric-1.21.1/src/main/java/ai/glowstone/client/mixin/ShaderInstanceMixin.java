@@ -2,7 +2,7 @@ package ai.glowstone.client.mixin;
 
 import ai.glowstone.client.feature.EnchantmentGlowFeature;
 import net.minecraft.client.renderer.ShaderInstance;
-import net.minecraft.client.renderer.Uniform;
+import com.mojang.blaze3d.shaders.Uniform;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
