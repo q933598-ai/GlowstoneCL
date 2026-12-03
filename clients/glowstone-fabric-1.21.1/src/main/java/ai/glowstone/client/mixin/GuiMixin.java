@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Hooks the two vanilla HUD renderers so add-ons stay attached to their original icons. */
 @Mixin(Gui.class)
-abstract class GuiMixin {
+public abstract class GuiMixin {
     @Inject(method = "renderFood", at = @At("TAIL"))
     private void glowstone$renderFoodOverlay(
         GuiGraphics graphics, Player player, int top, int right, CallbackInfo callback

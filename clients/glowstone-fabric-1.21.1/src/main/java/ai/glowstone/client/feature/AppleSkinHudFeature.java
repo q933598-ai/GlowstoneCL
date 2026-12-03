@@ -117,4 +117,9 @@ public final class AppleSkinHudFeature extends ClientModule {
     private static int withAlpha(int color, int alpha) {
         return (alpha << 24) | (color & 0x00FFFFFF);
     }
+
+    @Override
+    protected void onInitialize() {
+        // Food overlays are injected after Minecraft renders the vanilla food bar.
+    }
 }

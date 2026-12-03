@@ -84,4 +84,9 @@ public final class EffectTimersHudFeature extends ClientModule {
         }
         return String.format("%d:%02d", minutes, seconds);
     }
+
+    @Override
+    protected void onInitialize() {
+        // Effect timers are injected after Minecraft renders the vanilla effect icons.
+    }
 }
