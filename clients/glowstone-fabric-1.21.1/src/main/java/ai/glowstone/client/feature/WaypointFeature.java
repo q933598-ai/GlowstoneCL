@@ -23,7 +23,7 @@ public final class WaypointFeature extends ClientModule {
 
     public WaypointFeature() {
         super("waypoints", "Waypoints",
-            "Shows saved world markers with names and optional distance labels.",
+            "Shows world markers and synchronizes them to Xaero's Minimap when it is installed.",
             FeatureCategory.VISUAL, true);
         registerSetting(showDistance);
         registerSetting(renderDistance);

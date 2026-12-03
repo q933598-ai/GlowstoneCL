@@ -53,16 +53,16 @@ public final class ArmorHudFeature extends ClientModule {
     }
 
     public static void drawInventorySlot(net.minecraft.client.gui.GuiGraphics graphics, int x, int y) {
-        graphics.fill(x, y, x + ArmorHudLayout.CELL_SIZE, y + ArmorHudLayout.CELL_SIZE, 0xFF8B8B8B);
+        graphics.fill(x, y, x + ArmorHudLayout.CELL_SIZE, y + ArmorHudLayout.CELL_SIZE, 0xA98B8B8B);
         graphics.fill(x + 1, y + 1, x + ArmorHudLayout.CELL_SIZE - 1,
-            y + ArmorHudLayout.CELL_SIZE - 1, 0xFF373737);
+            y + ArmorHudLayout.CELL_SIZE - 1, 0x70373737);
         graphics.fill(x + 2, y + 2, x + ArmorHudLayout.CELL_SIZE - 2,
-            y + ArmorHudLayout.CELL_SIZE - 2, 0xFF555555);
-        graphics.fill(x + 1, y + 1, x + ArmorHudLayout.CELL_SIZE - 1, y + 2, 0xFFC6C6C6);
-        graphics.fill(x + 1, y + 2, x + 2, y + ArmorHudLayout.CELL_SIZE - 1, 0xFFC6C6C6);
+            y + ArmorHudLayout.CELL_SIZE - 2, 0x66555555);
+        graphics.fill(x + 1, y + 1, x + ArmorHudLayout.CELL_SIZE - 1, y + 2, 0xBFC6C6C6);
+        graphics.fill(x + 1, y + 2, x + 2, y + ArmorHudLayout.CELL_SIZE - 1, 0xBFC6C6C6);
         graphics.fill(x + 2, y + ArmorHudLayout.CELL_SIZE - 2,
-            x + ArmorHudLayout.CELL_SIZE - 1, y + ArmorHudLayout.CELL_SIZE - 1, 0xFF141414);
+            x + ArmorHudLayout.CELL_SIZE - 1, y + ArmorHudLayout.CELL_SIZE - 1, 0x85141414);
         graphics.fill(x + ArmorHudLayout.CELL_SIZE - 2, y + 2,
-            x + ArmorHudLayout.CELL_SIZE - 1, y + ArmorHudLayout.CELL_SIZE - 2, 0xFF141414);
+            x + ArmorHudLayout.CELL_SIZE - 1, y + ArmorHudLayout.CELL_SIZE - 2, 0x85141414);
     }
 }

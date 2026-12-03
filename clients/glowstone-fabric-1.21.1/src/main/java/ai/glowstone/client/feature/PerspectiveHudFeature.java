@@ -29,12 +29,11 @@ public final class PerspectiveHudFeature extends ClientModule {
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {
             if (!isEnabled() || !showNickname.value()) return;
             Minecraft minecraft = Minecraft.getInstance();
-            if (minecraft.player == null || minecraft.options.hideGui
-                || minecraft.options.getCameraType().isFirstPerson()) return;
+            if (minecraft.player == null || minecraft.options.getCameraType().isFirstPerson()) return;
 
             var player = minecraft.player;
             Vec3 namePosition = new Vec3(player.getX(),
-                player.getY() + player.getBbHeight() + 0.35, player.getZ());
+                player.getY() + player.getBbHeight() + 0.45, player.getZ());
             WorldLabelRenderer.draw(context, namePosition,
                 "◆ " + player.getName().getString(), 0xFFFFFFFF);
         });

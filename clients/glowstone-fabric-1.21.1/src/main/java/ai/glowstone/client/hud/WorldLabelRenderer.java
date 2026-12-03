@@ -20,12 +20,30 @@ public final class WorldLabelRenderer {
         Minecraft minecraft = Minecraft.getInstance();
         Vec3 camera = context.camera().getPosition();
         matrices.pushPose();
-        matrices.translate(worldPosition.x - camera.x, worldPosition.y - camera.y, worldPosition.z - camera.z);
-        matrices.mulPose(context.camera().rotation());
-        matrices.scale(-0.025F, -0.025F, 0.025F);
-        float left = -minecraft.font.width(text) / 2.0F;
-        minecraft.font.drawInBatch(text, left, 0.0F, color, false, matrices.last().pose(),
-            buffers, Font.DisplayMode.NORMAL, 0x90070B11, LightTexture.FULL_BRIGHT);
-        matrices.popPose();
+        try {
+            matrices.translate(
+                worldPosition.x - camera.x,
+                worldPosition.y - camera.y,
+                worldPosition.z - camera.z
+            );
+            matrices.mulPose(context.camera().rotation());
+            matrices.scale(-0.025F, -0.025F, 0.025F);
+
+            float left = -minecraft.font.width(text) / 2.0F;
+            minecraft.font.drawInBatch(
+                text,
+                left,
+                0.0F,
+                color,
+                false,
+                matrices.last().pose(),
+                buffers,
+                Font.DisplayMode.SEE_THROUGH,
+                0x70070B11,
+                LightTexture.FULL_BRIGHT
+            );
+        } finally {
+            matrices.popPose();
+        }
     }
 }
