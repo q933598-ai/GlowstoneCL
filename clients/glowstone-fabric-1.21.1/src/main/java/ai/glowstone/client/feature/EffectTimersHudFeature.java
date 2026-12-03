@@ -72,12 +72,12 @@ public final class EffectTimersHudFeature extends ClientModule {
     }
 
     private static String formatDuration(int ticks) {
-        if (ticks < 0 || ticks >= 1_000_000) return "∞";
+        if (ticks < 0) return "∞";
 
-        int totalSeconds = Math.max(0, (ticks + 19) / 20);
-        int hours = totalSeconds / 3600;
-        int minutes = (totalSeconds % 3600) / 60;
-        int seconds = totalSeconds % 60;
+        long totalSeconds = Math.max(0L, ((long) ticks + 19L) / 20L);
+        long hours = totalSeconds / 3600L;
+        long minutes = (totalSeconds % 3600L) / 60L;
+        long seconds = totalSeconds % 60L;
 
         if (hours > 0) {
             return String.format("%d:%02d:%02d", hours, minutes, seconds);
