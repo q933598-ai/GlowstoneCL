@@ -20,7 +20,7 @@ public final class AppleSkinHudFeature extends ClientModule {
 
     private final Setting<Boolean> showSaturation = new Setting<Boolean>(
         "show_saturation", "Show saturation",
-        "Shows saturation and exhaustion directly on the vanilla food row.",
+        "Shows saturation markers inside the vanilla food icons.",
         true, SettingCodecs.BOOLEAN
     );
     private final Setting<Boolean> showFoodPreview = new Setting<Boolean>(
@@ -78,15 +78,6 @@ public final class AppleSkinHudFeature extends ClientModule {
                     withAlpha(accent, 0xB8));
             }
 
-            // Exhaustion is a very thin underlay immediately below the vanilla food row.
-            float exhaustion = Math.max(0.0F,
-                Math.min(4.0F, player.getFoodData().getExhaustionLevel()));
-            int exhaustionWidth = Math.round(81.0F * exhaustion / 4.0F);
-            graphics.fill(right - 81, top + 10, right, top + 11, 0x66000000);
-            if (exhaustionWidth > 0) {
-                graphics.fill(right - exhaustionWidth, top + 10, right, top + 11,
-                    withAlpha(accent, 0xD0));
-            }
         }
 
         if (!showFoodPreview.value()) return;
@@ -108,12 +99,9 @@ public final class AppleSkinHudFeature extends ClientModule {
     }
 
     private static void drawIconOutline(GuiGraphics graphics, int x, int y, int color) {
-        // Outline only: no filled panel or colored wash over the food sprite.
+        // Draw a bright frame just outside the full 9x9 food sprite.
         int outline = withAlpha(color, 0xFF);
-        graphics.fill(x, y, x + 9, y + 1, outline);
-        graphics.fill(x, y + 8, x + 9, y + 9, outline);
-        graphics.fill(x, y + 1, x + 1, y + 8, outline);
-        graphics.fill(x + 8, y + 1, x + 9, y + 8, outline);
+        graphics.renderOutline(x - 1, y - 1, 11, 11, outline);
     }
 
     private static int withAlpha(int color, int alpha) {

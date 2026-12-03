@@ -4,7 +4,12 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "GuiMixin",
-    "LivingEntityRendererMixin"
+    "LivingEntityRendererMixin",
+    "MapItemSavedDataMixin",
+    "MouseHandlerMixin",
+    "DebugScreenOverlayMixin",
+    "ShaderInstanceMixin",
+    "AbstractClientPlayerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

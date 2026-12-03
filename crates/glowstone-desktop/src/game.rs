@@ -42,7 +42,7 @@ const OFFLINE_SKIN_INJECTOR_URL: &str =
 const OFFLINE_SKIN_INJECTOR_SHA256: &str =
     "ca9586df45a1ca8065e575f24fbf1eb057f1ec17f1996d170346d654ea0b76c0";
 const OFFLINE_SKIN_INJECTOR_SIZE: usize = 175_821;
-const GLOWSTONE_CLIENT_VERSION: &str = "0.1.7";
+const GLOWSTONE_CLIENT_VERSION: &str = "0.1.8";
 const GLOWSTONE_CLIENT_RELEASE_URL: &str = "https://github.com/q933598-ai/GlowstoneCL/releases/download/glowstone-dev";
 const GLOWSTONE_CLIENT_ASSET: &str = "glowstone-client-fabric-1.21.1.jar";
 const GLOWSTONE_CLIENT_SHA256_ASSET: &str = "glowstone-client-fabric-1.21.1.jar.sha256";
@@ -339,6 +339,13 @@ pub async fn launch_instance(
     } else {
         None
     };
+    let active_java_cape = if instance.platform == GamePlatform::Java
+        && instance.client == ClientDistribution::Glowstone
+    {
+        capes::active_cape_directory(&account.uuid)?
+    } else {
+        None
+    };
 
     if account.kind == AccountKind::Microsoft
         && !matches!(
@@ -354,7 +361,7 @@ pub async fn launch_instance(
 
     match instance.platform {
         GamePlatform::Java => {
-            launch_java(instance, data_root, game_account, active_offline_skin, log).await
+            launch_java(instance, data_root, game_account, active_offline_skin, active_java_cape, log).await
         }
         GamePlatform::Horizon => {
             if account.kind != AccountKind::Microsoft
@@ -828,6 +835,7 @@ async fn launch_java(
     data_root: PathBuf,
     account: GameAccount,
     offline_skin: Option<(PathBuf, SkinModel)>,
+    cape_directory: Option<PathBuf>,
     log: LaunchLog,
 ) -> Result<LaunchOutcome, String> {
     push_launch_log(&log, format!("Подготовка Minecraft Java {} ({:?})…", instance.game_version, instance.loader));
@@ -875,6 +883,9 @@ async fn launch_java(
         Some(PathBuf::from(instance_settings.java_path.trim()))
     };
     options.jvm_args.extend(instance_settings.jvm_argument_list()?);
+    if let Some(directory) = cape_directory {
+        options.jvm_args.push(format!("-Dglowstone.cape.dir={}", directory.display()));
+    }
     options.game_args.extend(instance_settings.game_argument_list()?);
     if let Some((width, height)) = instance_settings.resolution()? {
         options.screen.width = Some(width);

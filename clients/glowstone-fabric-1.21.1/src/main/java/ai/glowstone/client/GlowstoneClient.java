@@ -3,11 +3,13 @@ package ai.glowstone.client;
 import ai.glowstone.client.feature.ArmorHudFeature;
 import ai.glowstone.client.feature.AppleSkinHudFeature;
 import ai.glowstone.client.feature.BrandHudFeature;
+import ai.glowstone.client.feature.CapeFeature;
+import ai.glowstone.client.feature.CpsHudFeature;
 import ai.glowstone.client.feature.EffectTimersHudFeature;
+import ai.glowstone.client.feature.EnchantmentGlowFeature;
 import ai.glowstone.client.feature.PerspectiveHudFeature;
 import ai.glowstone.client.feature.StatsHudFeature;
 import ai.glowstone.client.feature.WaypointFeature;
-import ai.glowstone.client.hud.GlowstoneIconRenderer;
 import ai.glowstone.client.screen.GlowstoneHudEditorScreen;
 import ai.glowstone.client.screen.GlowstoneMenuScreen;
 import ai.glowstone.client.screen.GlowstoneWaypointScreen;
@@ -17,7 +19,6 @@ import ai.glowstone.core.feature.FeatureRegistry;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -27,7 +28,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public final class GlowstoneClient implements ClientModInitializer {
-    public static final String VERSION = "0.1.7";
+    public static final String VERSION = "0.1.8";
     private static final Logger LOGGER = LoggerFactory.getLogger("Glowstone");
     private static final FeatureRegistry FEATURES = new FeatureRegistry();
 
@@ -45,6 +46,9 @@ public final class GlowstoneClient implements ClientModInitializer {
         FEATURES.register(new EffectTimersHudFeature());
         FEATURES.register(new WaypointFeature());
         FEATURES.register(new AppleSkinHudFeature());
+        FEATURES.register(new CpsHudFeature());
+        FEATURES.register(new EnchantmentGlowFeature());
+        FEATURES.register(new CapeFeature());
 
         openMenuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
             "key.glowstone.open_menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.glowstone"));
@@ -77,20 +81,6 @@ public final class GlowstoneClient implements ClientModInitializer {
                         net.minecraft.network.chat.Component.literal("Waypoint saved: " + waypoint.name()), true);
                 }
             }
-        });
-
-        HudRenderCallback.EVENT.register((graphics, tickCounter) -> {
-            Minecraft minecraft = Minecraft.getInstance();
-            if (minecraft.player == null || !minecraft.getDebugOverlay().showDebugScreen()) return;
-            String label = "GLOWSTONE CLIENT " + VERSION;
-            int iconSize = 10;
-            int left = 8;
-            int top = minecraft.getWindow().getGuiScaledHeight() - 17;
-            int textWidth = minecraft.font.width(label);
-            int boxWidth = iconSize + 5 + textWidth + 8;
-            graphics.fill(left - 4, top - 3, left + boxWidth, top + 12, 0xC90B1119);
-            GlowstoneIconRenderer.render(graphics, left, top, iconSize, 0xFFFFFFFF, 0xFF0B1119);
-            graphics.drawString(minecraft.font, label, left + iconSize + 5, top + 1, 0xFFFFFFFF, true);
         });
 
         LOGGER.info("Glowstone Client {} initialized. Right Shift: ClickGUI, F6: HUD editor, F7: waypoints, F8: quick waypoint.",

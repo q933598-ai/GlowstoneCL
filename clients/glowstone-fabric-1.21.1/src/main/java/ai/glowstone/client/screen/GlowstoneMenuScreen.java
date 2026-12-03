@@ -14,8 +14,8 @@ import java.util.List;
  * Compact in-game Glowstone ClickGUI. Right Shift opens and closes this screen.
  */
 public final class GlowstoneMenuScreen extends Screen {
-    private static final int PREFERRED_PANEL_WIDTH = 360;
-    private static final int PREFERRED_PANEL_HEIGHT = 228;
+    private static final int PREFERRED_PANEL_WIDTH = 420;
+    private static final int PREFERRED_PANEL_HEIGHT = 352;
     private static final int ROW_HEIGHT = 20;
 
     private String selectedModuleId = "brand_hud";
@@ -124,8 +124,10 @@ public final class GlowstoneMenuScreen extends Screen {
                 String value;
                 if (setting.id().equals("highlight_color")) {
                     value = ai.glowstone.client.feature.AppleSkinHudFeature.colorName((Integer) setting.value());
-                } else if (setting.id().equals("minimap_range")) {
-                    value = setting.value() + " blocks";
+                } else if (setting.id().equals("item_glint_color")) {
+                    value = ai.glowstone.client.feature.EnchantmentGlowFeature.colorName((Integer) setting.value());
+                } else if (setting.id().equals("armor_glint_color")) {
+                    value = ai.glowstone.client.feature.EnchantmentGlowFeature.colorName((Integer) setting.value());
                 } else {
                     value = String.valueOf(setting.value());
                 }
@@ -255,16 +257,9 @@ public final class GlowstoneMenuScreen extends Screen {
             int next;
             if (setting.id().equals("highlight_color")) {
                 next = (value + 1) % 6;
-            } else if (setting.id().equals("minimap_range")) {
-                int[] ranges = {128, 192, 256, 384, 512, 768, 1024};
-                int index = 0;
-                for (int i = 0; i < ranges.length; i++) {
-                    if (ranges[i] == value) {
-                        index = i;
-                        break;
-                    }
-                }
-                next = ranges[(index + 1) % ranges.length];
+            } else if (setting.id().equals("item_glint_color")
+                || setting.id().equals("armor_glint_color")) {
+                next = (value + 1) % ai.glowstone.client.feature.EnchantmentGlowFeature.COLORS.length;
             } else {
                 next = value >= 100 ? 0 : Math.min(100, value + 10);
             }
