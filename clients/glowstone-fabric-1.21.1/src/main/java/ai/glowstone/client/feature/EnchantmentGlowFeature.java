@@ -5,11 +5,11 @@ import ai.glowstone.core.feature.FeatureCategory;
 import ai.glowstone.core.setting.Setting;
 import ai.glowstone.core.setting.SettingCodecs;
 
-/** Independent color presets for the glint on held items and worn armor. */
+/** Independent, high-intensity color presets for held items and worn armor glints. */
 public final class EnchantmentGlowFeature extends ClientModule {
     public static final int[] COLORS = {
-        0xFFFFFFFF, 0xFF5BE7E1, 0xFF6D9CFF, 0xFFB58AFF,
-        0xFFFFC56E, 0xFFFF697D, 0xFF75D69A, 0xFFFF8FCB
+        0xFFFFFFFF, 0xFF00F2FF, 0xFF3B8CFF, 0xFFB45CFF,
+        0xFFFFB000, 0xFFFF3158, 0xFF00FF80, 0xFFFF35B8
     };
     public static final String[] COLOR_NAMES = {
         "Vanilla", "Aqua", "Blue", "Purple", "Gold", "Rose", "Mint", "Pink"
@@ -27,13 +27,19 @@ public final class EnchantmentGlowFeature extends ClientModule {
         "Changes the enchantment shine on equipped armor.",
         0, SettingCodecs.INTEGER, value -> value >= 0 && value < COLORS.length
     );
+    private final Setting<Integer> intensity = new Setting<Integer>(
+        "glint_intensity", "Glint brightness",
+        "Boosts the brightness of the enchantment shader.",
+        2, SettingCodecs.INTEGER, value -> value >= 0 && value <= 4
+    );
 
     public EnchantmentGlowFeature() {
         super("enchantment_glow", "Enchantment Colors",
-            "Customizes enchantment glint colors separately for items and armor.",
+            "Customizes bright enchantment glints separately for items and armor.",
             FeatureCategory.VISUAL, true);
         registerSetting(itemColor);
         registerSetting(armorColor);
+        registerSetting(intensity);
         instance = this;
     }
 
@@ -47,12 +53,24 @@ public final class EnchantmentGlowFeature extends ClientModule {
         return COLORS[Math.max(0, Math.min(COLORS.length - 1, selected))];
     }
 
+    public static float brightnessMultiplier() {
+        EnchantmentGlowFeature feature = instance;
+        return feature == null || !feature.isEnabled()
+            ? 1.0F
+            : 1.35F + Math.max(0, Math.min(4, feature.intensity.value())) * 0.25F;
+    }
+
     public static String colorName(int selected) {
         return COLOR_NAMES[Math.max(0, Math.min(COLOR_NAMES.length - 1, selected))];
     }
 
+    public static String intensityName(int selected) {
+        float value = 1.35F + Math.max(0, Math.min(4, selected)) * 0.25F;
+        return String.format(java.util.Locale.ROOT, "x%.2f", value);
+    }
+
     @Override
     protected void onInitialize() {
-        // ShaderInstanceMixin applies the selected tint to vanilla glint shaders.
+        // ShaderInstanceMixin applies the selected tint and brightness to vanilla glint shaders.
     }
 }

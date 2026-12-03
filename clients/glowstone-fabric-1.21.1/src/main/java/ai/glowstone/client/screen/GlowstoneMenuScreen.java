@@ -128,6 +128,12 @@ public final class GlowstoneMenuScreen extends Screen {
                     value = ai.glowstone.client.feature.EnchantmentGlowFeature.colorName((Integer) setting.value());
                 } else if (setting.id().equals("armor_glint_color")) {
                     value = ai.glowstone.client.feature.EnchantmentGlowFeature.colorName((Integer) setting.value());
+                } else if (setting.id().equals("display_mode")) {
+                    value = ai.glowstone.client.feature.CpsHudFeature.displayModeName((Integer) setting.value());
+                } else if (setting.id().equals("glint_intensity")) {
+                    value = ai.glowstone.client.feature.EnchantmentGlowFeature.intensityName((Integer) setting.value());
+                } else if (setting.id().equals("render_distance")) {
+                    value = setting.value() + " blocks";
                 } else {
                     value = String.valueOf(setting.value());
                 }
@@ -256,10 +262,24 @@ public final class GlowstoneMenuScreen extends Screen {
             int value = (Integer) current;
             int next;
             if (setting.id().equals("highlight_color")) {
-                next = (value + 1) % 6;
+                next = (value + 1) % ai.glowstone.client.feature.AppleSkinHudFeature.colorCount();
             } else if (setting.id().equals("item_glint_color")
                 || setting.id().equals("armor_glint_color")) {
                 next = (value + 1) % ai.glowstone.client.feature.EnchantmentGlowFeature.COLORS.length;
+            } else if (setting.id().equals("display_mode")) {
+                next = (value + 1) % 4;
+            } else if (setting.id().equals("glint_intensity")) {
+                next = (value + 1) % 5;
+            } else if (setting.id().equals("render_distance")) {
+                int[] ranges = {256, 512, 1024, 2048, 4096};
+                int index = 0;
+                for (int i = 0; i < ranges.length; i++) {
+                    if (ranges[i] == value) {
+                        index = i;
+                        break;
+                    }
+                }
+                next = ranges[(index + 1) % ranges.length];
             } else {
                 next = value >= 100 ? 0 : Math.min(100, value + 10);
             }
