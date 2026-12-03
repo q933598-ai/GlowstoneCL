@@ -123,12 +123,16 @@ public final class GlowstoneMenuScreen extends Screen {
                 graphics.fill(rightX, rowY, rightX + rightWidth, rowY + 22, 0xFF202833);
                 String settingName = fitText(setting.displayName(), font, Math.max(1, rightWidth - 66));
                 String value;
-                if (setting.id().equals("highlight_color")) {
+                if (setting.id().equals("hud_mode")) {
+                next = (value + 1) % ai.glowstone.client.feature.EffectTimersHudFeature.modeCount();
+            } else if (setting.id().equals("highlight_color")) {
                     value = ai.glowstone.client.feature.AppleSkinHudFeature.colorName((Integer) setting.value());
                 } else if (setting.id().equals("item_glint_color")) {
                     value = ai.glowstone.client.feature.EnchantmentGlowFeature.colorName((Integer) setting.value());
                 } else if (setting.id().equals("armor_glint_color")) {
                     value = ai.glowstone.client.feature.EnchantmentGlowFeature.colorName((Integer) setting.value());
+                } else if (setting.id().equals("hud_mode")) {
+                    value = ai.glowstone.client.feature.EffectTimersHudFeature.modeName((Integer) setting.value());
                 } else if (setting.id().equals("display_mode")) {
                     value = ai.glowstone.client.feature.CpsHudFeature.displayModeName((Integer) setting.value());
                 } else if (setting.id().equals("glint_intensity")) {

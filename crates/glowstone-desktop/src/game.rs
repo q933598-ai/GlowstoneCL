@@ -387,6 +387,67 @@ pub async fn launch_instance(
 }
 
 
+/// Installs a curated client-side performance and utility pack into Glowstone profiles.
+/// Modrinth resolves exact Minecraft 1.21.1 + Fabric versions and their required dependencies.
+async fn ensure_glowstone_default_mods(instance: &GameInstance, log: &LaunchLog) {
+    const DEFAULT_MODS: [(&str, &str); 11] = [
+        ("Sodium", "AANobbMI"),
+        ("Lithium", "gvQqBUqZ"),
+        ("FerriteCore", "uXXizFIs"),
+        ("ModernFix", "rOUBggPv"),
+        ("ImmediatelyFast", "5ZwdcRci"),
+        ("Entity Culling", "NNAgCjsB"),
+        ("More Culling", "51shyZVL"),
+        ("Dynamic FPS", "LQ3K71Q1"),
+        ("Sodium Extra", "PtjYWJkn"),
+        ("AppleSkin", "EsAfCjCV"),
+        ("Mod Menu", "mOgUt4GM"),
+    ];
+
+    let instance_dir = match store::instance_directory(&instance.id.0) {
+        Ok(directory) => directory,
+        Err(error) => {
+            push_launch_log(log, format!("Не удалось открыть папку Glowstone-профиля для модов: {error}"));
+            return;
+        }
+    };
+    let marker = instance_dir.join(".glowstone-default-mods-v1");
+    if tokio::fs::try_exists(&marker).await.unwrap_or(false) {
+        return;
+    }
+
+    push_launch_log(log, "Устанавливаю стандартный набор Glowstone: Sodium и оптимизационные моды…");
+    let mut failures = Vec::new();
+    for (name, project_id) in DEFAULT_MODS {
+        match crate::mods::install(instance.clone(), project_id.to_owned()).await {
+            Ok(_) => push_launch_log(log, format!("Мод готов: {name}")),
+            Err(error) => {
+                failures.push(name);
+                push_launch_log(log, format!("Не удалось установить {name}: {error}"));
+            }
+        }
+    }
+
+    if failures.is_empty() {
+        if let Err(error) = tokio::fs::write(
+            &marker,
+            "Glowstone default mod bundle v1: Sodium, Lithium, FerriteCore, ModernFix, ImmediatelyFast, Entity Culling, More Culling, Dynamic FPS, Sodium Extra, AppleSkin, Mod Menu.\n",
+        ).await {
+            push_launch_log(log, format!("Не удалось сохранить маркер набора модов: {error}"));
+        } else {
+            push_launch_log(log, "Стандартный набор модов Glowstone установлен.");
+        }
+    } else {
+        push_launch_log(
+            log,
+            format!(
+                "Часть стандартных модов не установлена ({}). Повторю попытку при следующем запуске.",
+                failures.join(", ")
+            ),
+        );
+    }
+}
+
 /// Installs the version-pinned Glowstone Fabric adapter into the selected game's
 /// own mods directory. The release checksum is fetched over HTTPS and the JAR is
 /// verified before it is ever placed where Fabric can load it.
@@ -956,6 +1017,7 @@ async fn launch_java(
     fs::create_dir_all(&plan.working_dir)
         .map_err(|error| format!("Не удалось создать папку игры: {error}"))?;
     if instance.client == ClientDistribution::Glowstone {
+        ensure_glowstone_default_mods(&instance, &log).await;
         ensure_glowstone_client(&plan.working_dir, &log).await?;
     }
     let mut child_command = TokioCommand::new(&plan.java);

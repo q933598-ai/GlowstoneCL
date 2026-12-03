@@ -30,3 +30,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+## AppleSkin (runtime dependency)
+
+Glowstone profiles install the official AppleSkin Fabric mod from Modrinth at first launch.
+Glowstone's optional `AppleSkinSaturationColorMixin` only changes the tint used by
+AppleSkin's native saturation overlay; food values, preview rendering and hunger logic
+remain implemented by AppleSkin. AppleSkin is licensed under the Unlicense:
+https://github.com/squeek502/AppleSkin

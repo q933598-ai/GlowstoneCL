@@ -2,6 +2,7 @@ package ai.glowstone.client.mixin;
 
 import ai.glowstone.client.feature.AppleSkinHudFeature;
 import ai.glowstone.client.feature.EffectTimersHudFeature;
+import ai.glowstone.client.feature.WaypointFeature;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
@@ -26,5 +27,6 @@ public abstract class GuiMixin {
         GuiGraphics graphics, DeltaTracker tracker, CallbackInfo callback
     ) {
         EffectTimersHudFeature.renderEffectTimers(graphics);
+        WaypointFeature.renderHudIndicator(graphics);
     }
 }

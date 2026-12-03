@@ -3,34 +3,64 @@ package ai.glowstone.client.feature;
 import ai.glowstone.client.hud.ArmorHudLayout;
 import ai.glowstone.core.feature.ClientModule;
 import ai.glowstone.core.feature.FeatureCategory;
+import ai.glowstone.core.setting.Setting;
+import ai.glowstone.core.setting.SettingCodecs;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.effect.MobEffectInstance;
 
 import java.util.ArrayList;
+import java.util.List;
 
-/** Draws compact countdowns over vanilla status-effect icons; the group is movable. */
+/** Movable potion timers with classic and compact horizontal layouts. */
 public final class EffectTimersHudFeature extends ClientModule {
     private static final ArrayList<TimerEntry> ENTRIES = new ArrayList<TimerEntry>(8);
+    private static final String LUNAR_WIDGET_ID = "effect_timers_lunar";
+    private static final int LUNAR_WIDTH = 184;
+    private static final int LUNAR_ROW_HEIGHT = 22;
     private static EffectTimersHudFeature instance;
     private static int cachedPlayerTick = Integer.MIN_VALUE;
     private static int cachedOffsetX = Integer.MIN_VALUE;
     private static int cachedOffsetY = Integer.MIN_VALUE;
 
+    private final Setting<Integer> hudMode = new Setting<Integer>(
+        "hud_mode", "HUD layout",
+        "Classic attaches timers to vanilla potion icons; Lunar places a horizontal list on the left.",
+        0, SettingCodecs.INTEGER, value -> value >= 0 && value <= 1
+    );
+
     public EffectTimersHudFeature() {
         super("effect_timers", "Potion Effect Timers",
-            "Shows the remaining time on vanilla potion icons; timer overlays can be moved in the HUD editor.",
+            "Shows potion durations in a draggable classic HUD or a compact Lunar-style list.",
             FeatureCategory.HUD, true);
+        registerSetting(hudMode);
         instance = this;
     }
 
-    /** Called at the tail of Gui.renderEffects, after vanilla has positioned and drawn the icons. */
+    public static boolean isHorizontal() {
+        return instance != null && instance.hudMode.value() == 1;
+    }
+
+    public static int modeCount() {
+        return 2;
+    }
+
+    public static String modeName(int mode) {
+        return mode == 1 ? "Lunar" : "Classic";
+    }
+
+    /** Called at the tail of Gui.renderEffects after vanilla has positioned and drawn the icons. */
     public static void renderEffectTimers(GuiGraphics graphics) {
         EffectTimersHudFeature feature = instance;
         if (feature == null || !feature.isEnabled()) return;
 
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.options.hideGui || minecraft.screen != null) return;
+
+        if (feature.hudMode.value() == 1) {
+            renderHorizontal(graphics, minecraft);
+            return;
+        }
 
         int sw = minecraft.getWindow().getGuiScaledWidth();
         int sh = minecraft.getWindow().getGuiScaledHeight();
@@ -51,6 +81,50 @@ public final class EffectTimersHudFeature extends ClientModule {
         for (int i = 0; i < ENTRIES.size(); i++) {
             ENTRIES.get(i).draw(graphics, minecraft);
         }
+    }
+
+    private static void renderHorizontal(GuiGraphics graphics, Minecraft minecraft) {
+        List<MobEffectInstance> effects = new ArrayList<MobEffectInstance>();
+        for (MobEffectInstance effect : minecraft.player.getActiveEffects()) {
+            if (effect.showIcon()) effects.add(effect);
+        }
+        if (effects.isEmpty()) return;
+
+        int sw = minecraft.getWindow().getGuiScaledWidth();
+        int sh = minecraft.getWindow().getGuiScaledHeight();
+        ArmorHudLayout.syncViewport(sw, sh);
+        int widgetWidth = Math.min(LUNAR_WIDTH, Math.max(1, sw - 8));
+        int widgetHeight = effects.size() * LUNAR_ROW_HEIGHT;
+        int defaultY = Math.max(0, sh / 2 - widgetHeight / 2);
+        int x = ArmorHudLayout.x(LUNAR_WIDGET_ID, 8, sw, widgetWidth);
+        int y = ArmorHudLayout.y(LUNAR_WIDGET_ID, defaultY, sh, widgetHeight);
+
+        for (int index = 0; index < effects.size(); index++) {
+            MobEffectInstance effect = effects.get(index);
+            int rowY = y + index * LUNAR_ROW_HEIGHT;
+            boolean beneficial = effect.getEffect().value().isBeneficial();
+            int accent = beneficial ? 0xFF65D99A : 0xFFFF727A;
+            String name = effect.getEffect().value().getDisplayName().getString();
+            String duration = formatDurationBucket(durationBucket(effect.getDuration()));
+            int durationWidth = minecraft.font.width(duration);
+            int nameWidth = Math.max(24, widgetWidth - 35 - durationWidth);
+            name = fitText(name, minecraft, nameWidth);
+
+            graphics.fill(x, rowY, x + widgetWidth, rowY + LUNAR_ROW_HEIGHT - 2, 0xD0101721);
+            graphics.fill(x, rowY, x + 2, rowY + LUNAR_ROW_HEIGHT - 2, accent);
+            graphics.fill(x + 8, rowY + 8, x + 13, rowY + 13, accent);
+            graphics.drawString(minecraft.font, name, x + 19, rowY + 6, 0xFFF0F3F8, true);
+            graphics.drawString(minecraft.font, duration,
+                x + widgetWidth - durationWidth - 7, rowY + 6, accent, true);
+        }
+    }
+
+    private static String fitText(String value, Minecraft minecraft, int maxWidth) {
+        String result = value;
+        while (!result.isEmpty() && minecraft.font.width(result) > maxWidth) {
+            result = result.substring(0, result.length() - 1);
+        }
+        return result.length() < value.length() ? result + "…" : result;
     }
 
     private static void refreshEntries(Minecraft minecraft, int offsetX, int offsetY) {
@@ -137,6 +211,6 @@ public final class EffectTimersHudFeature extends ClientModule {
 
     @Override
     protected void onInitialize() {
-        // Timers are injected after Minecraft renders the vanilla effect icons.
+        // Timers are rendered after the vanilla effect HUD.
     }
 }

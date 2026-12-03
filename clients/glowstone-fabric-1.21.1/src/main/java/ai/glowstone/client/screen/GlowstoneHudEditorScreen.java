@@ -2,6 +2,7 @@ package ai.glowstone.client.screen;
 
 import ai.glowstone.client.GlowstoneClient;
 import ai.glowstone.client.feature.ArmorHudFeature;
+import ai.glowstone.client.feature.EffectTimersHudFeature;
 import ai.glowstone.client.hud.ArmorHudLayout;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -56,12 +57,32 @@ public final class GlowstoneHudEditorScreen extends Screen {
             8, statsDefaultY + 11, 132, 12, 0x8F0B1119);
         renderWidget(graphics, "cps_counter", "LMB 6  |  RMB 6 CPS", 8, 60, 156, 16, 0x990B1119);
 
-        int effectX = widgetX("effect_timers", width - 25, 25);
-        int effectY = widgetY("effect_timers", 1, 25);
-        graphics.fill(effectX - 1, effectY + 14, effectX + 23, effectY + 23, 0xB0000000);
-        graphics.renderOutline(effectX - 1, effectY + 14, 24, 9, 0xFFFFC56E);
-        graphics.drawCenteredString(font, "0:42", effectX + 11, effectY + 15, 0xFFFFFFFF);
-        graphics.drawString(font, "POTION TIMERS", effectX - 52, effectY + 27, 0xFFB7C2D0, true);
+        if (EffectTimersHudFeature.isHorizontal()) {
+            int effectWidth = 184;
+            int effectHeight = 66;
+            int effectX = widgetX("effect_timers_lunar", 8, effectWidth);
+            int effectY = widgetY("effect_timers_lunar", Math.max(0, height / 2 - effectHeight / 2), effectHeight);
+            String[] samples = {"Speed", "Regeneration", "Strength"};
+            String[] times = {"0:42", "1:08", "2:15"};
+            for (int i = 0; i < samples.length; i++) {
+                int rowY = effectY + i * 22;
+                graphics.fill(effectX, rowY, effectX + effectWidth, rowY + 20, 0xD0101721);
+                graphics.fill(effectX, rowY, effectX + 2, rowY + 20, 0xFF65D99A);
+                graphics.fill(effectX + 8, rowY + 8, effectX + 13, rowY + 13, 0xFF65D99A);
+                graphics.drawString(font, samples[i], effectX + 19, rowY + 6, 0xFFF0F3F8, true);
+                graphics.drawString(font, times[i], effectX + effectWidth - font.width(times[i]) - 7,
+                    rowY + 6, 0xFF65D99A, true);
+            }
+            graphics.renderOutline(effectX - 2, effectY - 2, effectWidth + 4, effectHeight + 4,
+                draggingWidget != null && draggingWidget.equals("effect_timers_lunar") ? 0xFFFFFFFF : 0xAFFFFC56);
+        } else {
+            int effectX = widgetX("effect_timers", width - 25, 25);
+            int effectY = widgetY("effect_timers", 1, 25);
+            graphics.fill(effectX - 1, effectY + 14, effectX + 23, effectY + 23, 0xB0000000);
+            graphics.renderOutline(effectX - 1, effectY + 14, 24, 9, 0xFFFFC56E);
+            graphics.drawCenteredString(font, "0:42", effectX + 11, effectY + 15, 0xFFFFFFFF);
+            graphics.drawString(font, "POTION TIMERS", effectX - 52, effectY + 27, 0xFFB7C2D0, true);
+        }
 
         Minecraft minecraft = Minecraft.getInstance();
         for (int i = 0; i < SLOTS.length; i++) {
@@ -131,7 +152,9 @@ public final class GlowstoneHudEditorScreen extends Screen {
             new HudWidget("fps", 8, statsDefaultY, 72, 12),
             new HudWidget("coordinates", 8, statsDefaultY + 11, 132, 12),
             new HudWidget("cps_counter", 8, 60, 156, 16),
-            new HudWidget("effect_timers", width - 25, 1, 25, 25)
+            EffectTimersHudFeature.isHorizontal()
+                ? new HudWidget("effect_timers_lunar", 8, Math.max(0, height / 2 - 33), 184, 66)
+                : new HudWidget("effect_timers", width - 25, 1, 25, 25)
         };
 
         for (HudWidget widget : widgets) {
@@ -207,6 +230,7 @@ public final class GlowstoneHudEditorScreen extends Screen {
             case "coordinates": return new HudWidget(id, 8, 42, 132, 12);
             case "cps_counter": return new HudWidget(id, 8, 60, 156, 16);
             case "effect_timers": return new HudWidget(id, 0, 1, 25, 25);
+            case "effect_timers_lunar": return new HudWidget(id, 8, 0, 184, 66);
             default: return new HudWidget("brand_hud", 6, 6, 106, 19);
         }
     }
