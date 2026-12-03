@@ -7,12 +7,22 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.world.phys.Vec3;
 
-/** Shared camera-facing world-space text renderer for name tags and waypoints. */
+/** Shared camera-facing world-space text renderer. */
 public final class WorldLabelRenderer {
     private WorldLabelRenderer() {
     }
 
-    public static void draw(WorldRenderContext context, Vec3 worldPosition, String text, int color) {
+    public static void draw(
+        WorldRenderContext context, Vec3 worldPosition, String text, int color
+    ) {
+        if (text == null || text.isEmpty()) return;
+        Minecraft minecraft = Minecraft.getInstance();
+        draw(context, worldPosition, text, color, minecraft.font.width(text));
+    }
+
+    public static void draw(
+        WorldRenderContext context, Vec3 worldPosition, String text, int color, int textWidth
+    ) {
         PoseStack matrices = context.matrixStack();
         var buffers = context.consumers();
         if (matrices == null || buffers == null || text == null || text.isEmpty()) return;
@@ -29,18 +39,10 @@ public final class WorldLabelRenderer {
             matrices.mulPose(context.camera().rotation());
             matrices.scale(-0.025F, -0.025F, 0.025F);
 
-            float left = -minecraft.font.width(text) / 2.0F;
+            float left = -textWidth / 2.0F;
             minecraft.font.drawInBatch(
-                text,
-                left,
-                0.0F,
-                color,
-                false,
-                matrices.last().pose(),
-                buffers,
-                Font.DisplayMode.SEE_THROUGH,
-                0x70070B11,
-                LightTexture.FULL_BRIGHT
+                text, left, 0.0F, color, false, matrices.last().pose(),
+                buffers, Font.DisplayMode.SEE_THROUGH, 0x70070B11, LightTexture.FULL_BRIGHT
             );
         } finally {
             matrices.popPose();

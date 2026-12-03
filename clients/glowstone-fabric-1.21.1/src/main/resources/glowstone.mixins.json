@@ -3,7 +3,8 @@
   "package": "ai.glowstone.client.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "GuiMixin"
+    "GuiMixin",
+    "LivingEntityRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

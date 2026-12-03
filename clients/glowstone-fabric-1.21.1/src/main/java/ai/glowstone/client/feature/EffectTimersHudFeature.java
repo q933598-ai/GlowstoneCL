@@ -7,16 +7,16 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.effect.MobEffectInstance;
 
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
 
-/** Draws compact countdowns over vanilla status-effect icons, without creating another HUD panel. */
+/** Draws compact countdowns over vanilla status-effect icons, without another HUD panel. */
 public final class EffectTimersHudFeature extends ClientModule {
+    private static final ArrayList<TimerEntry> ENTRIES = new ArrayList<TimerEntry>(8);
     private static EffectTimersHudFeature instance;
+    private static int cachedPlayerTick = Integer.MIN_VALUE;
 
     public EffectTimersHudFeature() {
         super("effect_timers", "Potion Effect Timers",
-            "Shows exact remaining time directly over each vanilla potion-effect icon.",
+            "Shows the remaining time directly on each vanilla potion-effect icon.",
             FeatureCategory.HUD, true);
         instance = this;
     }
@@ -29,16 +29,27 @@ public final class EffectTimersHudFeature extends ClientModule {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.options.hideGui || minecraft.screen != null) return;
 
-        List<MobEffectInstance> effects = new ArrayList<MobEffectInstance>(
-            minecraft.player.getActiveEffects());
-        effects.sort(Comparator.reverseOrder());
+        int playerTick = minecraft.player.tickCount;
+        if (cachedPlayerTick != playerTick) {
+            refreshEntries(minecraft);
+            cachedPlayerTick = playerTick;
+        }
 
+        for (int i = 0; i < ENTRIES.size(); i++) {
+            ENTRIES.get(i).draw(graphics, minecraft);
+        }
+    }
+
+    private static void refreshEntries(Minecraft minecraft) {
+        int entryIndex = 0;
         int beneficialIndex = 0;
         int harmfulIndex = 0;
         int screenWidth = minecraft.getWindow().getGuiScaledWidth();
         int demoOffset = minecraft.isDemo() ? 15 : 0;
 
-        for (MobEffectInstance effect : effects) {
+        // Keep vanilla's effect iteration order: timer labels must stay on the
+        // exact icon that Minecraft has just rendered.
+        for (MobEffectInstance effect : minecraft.player.getActiveEffects()) {
             if (!effect.showIcon()) continue;
 
             int x;
@@ -53,40 +64,74 @@ public final class EffectTimersHudFeature extends ClientModule {
                 y = 27 + demoOffset;
             }
 
-            drawTimer(graphics, minecraft, x, y, formatDuration(effect.getDuration()));
+            int seconds = durationBucket(effect.getDuration());
+            if (entryIndex < ENTRIES.size()) {
+                ENTRIES.get(entryIndex).update(x, y, seconds, minecraft);
+            } else {
+                ENTRIES.add(new TimerEntry(x, y, seconds, minecraft));
+            }
+            entryIndex++;
+        }
+
+        while (ENTRIES.size() > entryIndex) {
+            ENTRIES.remove(ENTRIES.size() - 1);
         }
     }
 
-    private static void drawTimer(
-        GuiGraphics graphics, Minecraft minecraft, int x, int y, String duration
-    ) {
-        // The small dark strip stays inside the 24x24 vanilla effect icon.
-        graphics.fill(x + 1, y + 15, x + 23, y + 23, 0xA0000000);
-
-        float scale = Math.min(0.72F, 20.0F / Math.max(1, minecraft.font.width(duration)));
-        graphics.pose().pushPose();
-        graphics.pose().translate(x + 12.0F, y + 16.0F, 0.0F);
-        graphics.pose().scale(scale, scale, 1.0F);
-        graphics.drawCenteredString(minecraft.font, duration, 0, 0, 0xFFFFFFFF);
-        graphics.pose().popPose();
+    private static int durationBucket(int ticks) {
+        return ticks < 0 ? -1 : Math.max(0, (ticks + 19) / 20);
     }
 
-    private static String formatDuration(int ticks) {
-        if (ticks < 0) return "∞";
+    private static String formatDurationBucket(int seconds) {
+        if (seconds < 0) return "∞";
 
-        long totalSeconds = Math.max(0L, ((long) ticks + 19L) / 20L);
-        long hours = totalSeconds / 3600L;
-        long minutes = (totalSeconds % 3600L) / 60L;
-        long seconds = totalSeconds % 60L;
+        int hours = seconds / 3600;
+        int minutes = (seconds % 3600) / 60;
+        int remainder = seconds % 60;
 
         if (hours > 0) {
-            return String.format("%d:%02d:%02d", hours, minutes, seconds);
+            return hours + ":" + twoDigits(minutes) + ":" + twoDigits(remainder);
         }
-        return String.format("%d:%02d", minutes, seconds);
+        return minutes + ":" + twoDigits(remainder);
+    }
+
+    private static String twoDigits(int value) {
+        return value < 10 ? "0" + value : Integer.toString(value);
+    }
+
+    private static final class TimerEntry {
+        private int x;
+        private int y;
+        private int seconds;
+        private String duration;
+        private float scale;
+
+        private TimerEntry(int x, int y, int seconds, Minecraft minecraft) {
+            update(x, y, seconds, minecraft);
+        }
+
+        private void update(int nextX, int nextY, int nextSeconds, Minecraft minecraft) {
+            x = nextX;
+            y = nextY;
+            if (duration == null || seconds != nextSeconds) {
+                seconds = nextSeconds;
+                duration = formatDurationBucket(nextSeconds);
+                scale = Math.min(0.72F, 20.0F / Math.max(1, minecraft.font.width(duration)));
+            }
+        }
+
+        private void draw(GuiGraphics graphics, Minecraft minecraft) {
+            graphics.fill(x + 1, y + 15, x + 23, y + 23, 0xA0000000);
+            graphics.pose().pushPose();
+            graphics.pose().translate(x + 12.0F, y + 16.0F, 0.0F);
+            graphics.pose().scale(scale, scale, 1.0F);
+            graphics.drawCenteredString(minecraft.font, duration, 0, 0, 0xFFFFFFFF);
+            graphics.pose().popPose();
+        }
     }
 
     @Override
     protected void onInitialize() {
-        // Effect timers are injected after Minecraft renders the vanilla effect icons.
+        // Timers are injected after Minecraft renders the vanilla effect icons.
     }
 }
