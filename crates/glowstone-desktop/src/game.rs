@@ -42,7 +42,7 @@ const OFFLINE_SKIN_INJECTOR_URL: &str =
 const OFFLINE_SKIN_INJECTOR_SHA256: &str =
     "ca9586df45a1ca8065e575f24fbf1eb057f1ec17f1996d170346d654ea0b76c0";
 const OFFLINE_SKIN_INJECTOR_SIZE: usize = 175_821;
-const GLOWSTONE_CLIENT_VERSION: &str = "0.1.9";
+const GLOWSTONE_CLIENT_VERSION: &str = "0.1.10";
 const GLOWSTONE_CLIENT_RELEASE_URL: &str = "https://github.com/q933598-ai/GlowstoneCL/releases/download/glowstone-dev";
 const GLOWSTONE_CLIENT_ASSET: &str = "glowstone-client-fabric-1.21.1.jar";
 const GLOWSTONE_CLIENT_SHA256_ASSET: &str = "glowstone-client-fabric-1.21.1.jar.sha256";

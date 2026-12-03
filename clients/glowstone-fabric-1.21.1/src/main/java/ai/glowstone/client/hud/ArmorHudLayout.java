@@ -154,11 +154,14 @@ public final class ArmorHudLayout {
 
             referenceWidth = parseDimension(properties.getProperty("viewport.width"));
             referenceHeight = parseDimension(properties.getProperty("viewport.height"));
-            // Older Glowstone builds did not persist the viewport. Existing positions
-            // were authored on a 1080p GUI, so scale them from that reference once.
-            if (!POSITIONS.isEmpty()) {
-                if (referenceWidth <= 0) referenceWidth = 1920;
-                if (referenceHeight <= 0) referenceHeight = 1080;
+            // Older builds stored GUI-scaled pixels but not the viewport size.
+            // Treat those coordinates as belonging to the current GUI viewport,
+            // then persist the dimensions so subsequent fullscreen/scale changes
+            // can be handled proportionally.
+            if (!POSITIONS.isEmpty() && (referenceWidth <= 0 || referenceHeight <= 0)) {
+                Minecraft minecraft = Minecraft.getInstance();
+                referenceWidth = minecraft.getWindow().getGuiScaledWidth();
+                referenceHeight = minecraft.getWindow().getGuiScaledHeight();
             }
         } catch (IOException error) {
             java.util.logging.Logger.getLogger("Glowstone").warning(
