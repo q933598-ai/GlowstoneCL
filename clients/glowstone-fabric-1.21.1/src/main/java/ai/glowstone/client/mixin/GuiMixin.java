@@ -2,8 +2,8 @@ package ai.glowstone.client.mixin;
 
 import ai.glowstone.client.feature.AppleSkinHudFeature;
 import ai.glowstone.client.feature.EffectTimersHudFeature;
-import ai.glowstone.client.feature.WaypointFeature;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.entity.player.Player;
@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Hooks the two vanilla HUD renderers so add-ons stay attached to their original icons. */
+/** Integrates Glowstone's AppleSkin food overlay and alternate potion HUD. */
 @Mixin(Gui.class)
 public abstract class GuiMixin {
     @Inject(method = "renderFood", at = @At("TAIL"))
@@ -22,11 +22,24 @@ public abstract class GuiMixin {
         AppleSkinHudFeature.renderFoodOverlay(graphics, player, top, right);
     }
 
-    @Inject(method = "renderEffects", at = @At("TAIL"))
-    private void glowstone$renderEffectTimers(
+    @Inject(method = "renderEffects", at = @At("HEAD"), cancellable = true)
+    private void glowstone$replaceVanillaEffects(
         GuiGraphics graphics, DeltaTracker tracker, CallbackInfo callback
     ) {
-        EffectTimersHudFeature.renderEffectTimers(graphics);
-        WaypointFeature.renderHudIndicator(graphics);
+        Minecraft minecraft = Minecraft.getInstance();
+        if (EffectTimersHudFeature.shouldReplaceVanilla()
+            && minecraft.player != null && !minecraft.options.hideGui && minecraft.screen == null) {
+            EffectTimersHudFeature.renderEffectTimers(graphics);
+            callback.cancel();
+        }
+    }
+
+    @Inject(method = "renderEffects", at = @At("TAIL"))
+    private void glowstone$renderClassicEffectTimers(
+        GuiGraphics graphics, DeltaTracker tracker, CallbackInfo callback
+    ) {
+        if (!EffectTimersHudFeature.isHorizontal()) {
+            EffectTimersHudFeature.renderEffectTimers(graphics);
+        }
     }
 }

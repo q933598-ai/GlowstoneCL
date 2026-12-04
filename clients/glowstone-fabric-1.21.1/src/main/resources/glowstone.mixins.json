@@ -4,9 +4,9 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "GuiMixin",
-    "AppleSkinSaturationColorMixin",
     "LivingEntityRendererMixin",
     "MouseHandlerMixin",
+    "KeyboardHandlerMixin",
     "DebugScreenOverlayMixin",
     "ShaderInstanceMixin",
     "AbstractClientPlayerMixin"

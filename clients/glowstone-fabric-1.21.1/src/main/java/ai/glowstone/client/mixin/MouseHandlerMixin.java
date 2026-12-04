@@ -1,6 +1,7 @@
 package ai.glowstone.client.mixin;
 
 import ai.glowstone.client.feature.CpsHudFeature;
+import ai.glowstone.client.feature.KeystrokesHudFeature;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import org.lwjgl.glfw.GLFW;
@@ -20,10 +21,11 @@ abstract class MouseHandlerMixin {
         int modifiers,
         CallbackInfo callback
     ) {
-        if (action != GLFW.GLFW_PRESS) return;
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player == null || minecraft.screen != null) return;
         if (minecraft.getWindow().getWindow() != window) return;
+        KeystrokesHudFeature.setMouseButton(button, action == GLFW.GLFW_PRESS);
+        if (action != GLFW.GLFW_PRESS) return;
+        if (minecraft.player == null || minecraft.screen != null) return;
         CpsHudFeature.registerClick(button);
     }
 }

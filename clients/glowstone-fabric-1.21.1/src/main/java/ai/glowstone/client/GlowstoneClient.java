@@ -8,6 +8,8 @@ import ai.glowstone.client.feature.CapeFeature;
 import ai.glowstone.client.feature.CpsHudFeature;
 import ai.glowstone.client.feature.EffectTimersHudFeature;
 import ai.glowstone.client.feature.EnchantmentGlowFeature;
+import ai.glowstone.client.feature.KeystrokesHudFeature;
+import ai.glowstone.client.feature.ToggleMovementFeature;
 import ai.glowstone.client.feature.PerspectiveHudFeature;
 import ai.glowstone.client.feature.StatsHudFeature;
 import ai.glowstone.client.feature.WaypointFeature;
@@ -30,7 +32,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public final class GlowstoneClient implements ClientModInitializer {
-    public static final String VERSION = "0.1.10";
+    public static final String VERSION = "0.1.11";
     private static final Logger LOGGER = LoggerFactory.getLogger("Glowstone");
     private static final FeatureRegistry FEATURES = new FeatureRegistry();
 
@@ -38,6 +40,8 @@ public final class GlowstoneClient implements ClientModInitializer {
     private static KeyMapping hudEditorKey;
     private static KeyMapping waypointMenuKey;
     private static KeyMapping addWaypointKey;
+    private static KeyMapping toggleSneakKey;
+    private static KeyMapping toggleSprintKey;
 
     @Override
     public void onInitializeClient() {
@@ -51,6 +55,8 @@ public final class GlowstoneClient implements ClientModInitializer {
         FEATURES.register(new CpsHudFeature());
         FEATURES.register(new EnchantmentGlowFeature());
         FEATURES.register(new CapeFeature());
+        FEATURES.register(new KeystrokesHudFeature());
+        FEATURES.register(new ToggleMovementFeature());
 
         // Restore enabled states and typed module settings before the first HUD frame.
         GlowstoneConfig.load(FEATURES);
@@ -64,6 +70,10 @@ public final class GlowstoneClient implements ClientModInitializer {
             "key.glowstone.waypoints", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F7, "category.glowstone"));
         addWaypointKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
             "key.glowstone.add_waypoint", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F8, "category.glowstone"));
+        toggleSneakKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+            "key.glowstone.toggle_sneak", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_C, "category.glowstone"));
+        toggleSprintKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+            "key.glowstone.toggle_sprint", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, "category.glowstone"));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openMenuKey.consumeClick()) {
@@ -87,9 +97,12 @@ public final class GlowstoneClient implements ClientModInitializer {
                         net.minecraft.network.chat.Component.literal("Waypoint saved: " + waypoint.name()), true);
                 }
             }
+            while (toggleSneakKey.consumeClick()) ToggleMovementFeature.toggleSneak();
+            while (toggleSprintKey.consumeClick()) ToggleMovementFeature.toggleSprint();
+            ToggleMovementFeature.sync(client);
         });
 
-        LOGGER.info("Glowstone Client {} initialized. Right Shift: ClickGUI, F6: HUD editor, F7: waypoints, F8: quick waypoint.",
+        LOGGER.info("Glowstone Client {} initialized. Right Shift: ClickGUI, F6: HUD editor, F7: waypoints, F8: quick waypoint, C: Toggle Sneak, V: Toggle Sprint.",
             VERSION);
     }
 

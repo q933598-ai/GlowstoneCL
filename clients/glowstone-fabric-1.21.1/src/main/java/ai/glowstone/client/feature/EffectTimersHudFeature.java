@@ -7,17 +7,18 @@ import ai.glowstone.core.setting.Setting;
 import ai.glowstone.core.setting.SettingCodecs;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.world.effect.MobEffectInstance;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Movable potion timers with classic and compact horizontal layouts. */
+/** Movable potion timers with vanilla icons and a compact Lunar-style inventory list. */
 public final class EffectTimersHudFeature extends ClientModule {
     private static final ArrayList<TimerEntry> ENTRIES = new ArrayList<TimerEntry>(8);
     private static final String LUNAR_WIDGET_ID = "effect_timers_lunar";
-    private static final int LUNAR_WIDTH = 184;
-    private static final int LUNAR_ROW_HEIGHT = 22;
+    private static final int LUNAR_WIDTH = 164;
+    private static final int LUNAR_ROW_HEIGHT = 20;
     private static EffectTimersHudFeature instance;
     private static int cachedPlayerTick = Integer.MIN_VALUE;
     private static int cachedOffsetX = Integer.MIN_VALUE;
@@ -25,13 +26,13 @@ public final class EffectTimersHudFeature extends ClientModule {
 
     private final Setting<Integer> hudMode = new Setting<Integer>(
         "hud_mode", "HUD layout",
-        "Classic attaches timers to vanilla potion icons; Lunar places a horizontal list on the left.",
+        "Classic keeps timers under vanilla icons; Lunar moves the real icons into a compact list on the left.",
         0, SettingCodecs.INTEGER, value -> value >= 0 && value <= 1
     );
 
     public EffectTimersHudFeature() {
         super("effect_timers", "Potion Effect Timers",
-            "Shows potion durations in a draggable classic HUD or a compact Lunar-style list.",
+            "Shows effect times beside vanilla potion icons or in a draggable compact Lunar-style list.",
             FeatureCategory.HUD, true);
         registerSetting(hudMode);
         instance = this;
@@ -39,6 +40,10 @@ public final class EffectTimersHudFeature extends ClientModule {
 
     public static boolean isHorizontal() {
         return instance != null && instance.hudMode.value() == 1;
+    }
+
+    public static boolean shouldReplaceVanilla() {
+        return instance != null && instance.isEnabled() && isHorizontal();
     }
 
     public static int modeCount() {
@@ -49,7 +54,7 @@ public final class EffectTimersHudFeature extends ClientModule {
         return mode == 1 ? "Lunar" : "Classic";
     }
 
-    /** Called at the tail of Gui.renderEffects after vanilla has positioned and drawn the icons. */
+    /** Called at the head of Gui.renderEffects when Lunar mode replaces the vanilla effect list. */
     public static void renderEffectTimers(GuiGraphics graphics) {
         EffectTimersHudFeature feature = instance;
         if (feature == null || !feature.isEnabled()) return;
@@ -102,20 +107,17 @@ public final class EffectTimersHudFeature extends ClientModule {
         for (int index = 0; index < effects.size(); index++) {
             MobEffectInstance effect = effects.get(index);
             int rowY = y + index * LUNAR_ROW_HEIGHT;
-            boolean beneficial = effect.getEffect().value().isBeneficial();
-            int accent = beneficial ? 0xFF65D99A : 0xFFFF727A;
+            TextureAtlasSprite icon = minecraft.getMobEffectTextures().get(effect.getEffect());
             String name = effect.getEffect().value().getDisplayName().getString();
+            if (effect.getAmplifier() > 0) {
+                name += " " + romanLevel(effect.getAmplifier() + 1);
+            }
             String duration = formatDurationBucket(durationBucket(effect.getDuration()));
-            int durationWidth = minecraft.font.width(duration);
-            int nameWidth = Math.max(24, widgetWidth - 35 - durationWidth);
-            name = fitText(name, minecraft, nameWidth);
+            String text = fitText(name + "  " + duration, minecraft, widgetWidth - 24);
 
-            graphics.fill(x, rowY, x + widgetWidth, rowY + LUNAR_ROW_HEIGHT - 2, 0xD0101721);
-            graphics.fill(x, rowY, x + 2, rowY + LUNAR_ROW_HEIGHT - 2, accent);
-            graphics.fill(x + 8, rowY + 8, x + 13, rowY + 13, accent);
-            graphics.drawString(minecraft.font, name, x + 19, rowY + 6, 0xFFF0F3F8, true);
-            graphics.drawString(minecraft.font, duration,
-                x + widgetWidth - durationWidth - 7, rowY + 6, accent, true);
+            graphics.fill(x, rowY, x + widgetWidth, rowY + LUNAR_ROW_HEIGHT - 1, 0x65000000);
+            graphics.blit(x + 1, rowY + 1, 0, 18, 18, icon);
+            graphics.drawString(minecraft.font, text, x + 23, rowY + 6, 0xFFE7E9ED, false);
         }
     }
 
@@ -125,6 +127,11 @@ public final class EffectTimersHudFeature extends ClientModule {
             result = result.substring(0, result.length() - 1);
         }
         return result.length() < value.length() ? result + "…" : result;
+    }
+
+    private static String romanLevel(int value) {
+        String[] numerals = {"", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"};
+        return value >= 1 && value < numerals.length ? numerals[value] : Integer.toString(value);
     }
 
     private static void refreshEntries(Minecraft minecraft, int offsetX, int offsetY) {
@@ -211,6 +218,6 @@ public final class EffectTimersHudFeature extends ClientModule {
 
     @Override
     protected void onInitialize() {
-        // Timers are rendered after the vanilla effect HUD.
+        // Effect overlays are rendered with vanilla's original icon textures.
     }
 }

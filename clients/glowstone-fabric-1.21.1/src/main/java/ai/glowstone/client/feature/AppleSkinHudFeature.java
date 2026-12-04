@@ -48,6 +48,17 @@ public final class AppleSkinHudFeature extends ClientModule {
         return COLORS.length;
     }
 
+    /** Compatibility accessors for the retired external-AppleSkin mixin class. */
+    public static int saturationTint() {
+        return COLORS[Math.max(0, Math.min(COLORS.length - 1,
+            instance == null ? 2 : instance.highlightColor.value()))];
+    }
+
+    public static float saturationAlpha(float vanillaAlpha) {
+        return instance == null || !instance.isEnabled() || !instance.showSaturation.value()
+            ? 0.0F : vanillaAlpha;
+    }
+
     /** ARGB tint consumed by the optional AppleSkin mixin. */
     public static int saturationTint() {
         AppleSkinHudFeature feature = instance;

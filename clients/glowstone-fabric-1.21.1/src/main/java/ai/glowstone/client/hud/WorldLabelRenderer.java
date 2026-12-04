@@ -10,35 +10,36 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
 
-/** Camera-facing world text and compact, color-coded waypoint markers. */
+/** Camera-facing world text, waypoint billboards and compact color-coded markers. */
 public final class WorldLabelRenderer {
     private WorldLabelRenderer() {
     }
 
-    public static void draw(
-        WorldRenderContext context, Vec3 worldPosition, String text, int color
-    ) {
-        if (text == null || text.isEmpty()) return;
-        Minecraft minecraft = Minecraft.getInstance();
-        draw(context, worldPosition, text, color, minecraft.font.width(text), 0.035F);
-    }
-
-    public static void draw(
-        WorldRenderContext context, Vec3 worldPosition, String text, int color, int textWidth
-    ) {
-        draw(context, worldPosition, text, color, textWidth, 0.035F);
-    }
-
-    public static void draw(
-        WorldRenderContext context, Vec3 worldPosition, String text,
-        int color, int textWidth, float labelScale
+    public static void drawWaypointBillboard(
+        WorldRenderContext context,
+        Vec3 worldPosition,
+        String name,
+        String distance,
+        int color,
+        float labelScale
     ) {
         PoseStack matrices = context.matrixStack();
         var buffers = context.consumers();
-        if (matrices == null || buffers == null || text == null || text.isEmpty()) return;
+        if (matrices == null || buffers == null || name == null || name.isEmpty()) return;
 
         Minecraft minecraft = Minecraft.getInstance();
+        String safeName = fitName(name, distance, minecraft);
+        int nameWidth = minecraft.font.width(safeName);
+        int distanceWidth = distance == null || distance.isEmpty() ? 0 : minecraft.font.width(distance);
+        int gap = distanceWidth > 0 ? 8 : 0;
+        float panelWidth = nameWidth + distanceWidth + gap + 14.0F;
+        float left = -panelWidth / 2.0F;
+        float right = panelWidth / 2.0F;
+        float top = -3.0F;
+        float bottom = 13.0F;
+
         Vec3 camera = context.camera().getPosition();
         matrices.pushPose();
         try {
@@ -48,17 +49,60 @@ public final class WorldLabelRenderer {
                 worldPosition.z - camera.z
             );
             matrices.mulPose(context.camera().rotation());
-            float scale = Math.max(0.035F, Math.min(0.24F, labelScale));
+            float scale = Math.max(0.018F, Math.min(0.085F, labelScale));
             matrices.scale(-scale, -scale, scale);
 
-            float left = -textWidth / 2.0F;
-            minecraft.font.drawInBatch(
-                text, left, 0.0F, color, true, matrices.last().pose(),
-                buffers, Font.DisplayMode.SEE_THROUGH, 0xB8000000, LightTexture.FULL_BRIGHT
+            Matrix4f pose = matrices.last().pose();
+            VertexConsumer quads = buffers.getBuffer(RenderType.debugQuads());
+            addQuad(quads, pose, left, top, right, bottom, 0.0F, 13, 19, 28, 205);
+
+            int red = (color >> 16) & 0xFF;
+            int green = (color >> 8) & 0xFF;
+            int blue = color & 0xFF;
+            addQuad(quads, pose, left, top, left + 2.0F, bottom, 0.001F,
+                red, green, blue, 255);
+
+            VertexConsumer lines = buffers.getBuffer(RenderType.lines());
+            LevelRenderer.renderLineBox(
+                matrices, lines, new AABB(left, top, -0.002, right, bottom, 0.002),
+                red / 255.0F, green / 255.0F, blue / 255.0F, 0.88F
             );
+
+            float textX = left + 7.0F;
+            minecraft.font.drawInBatch(
+                safeName, textX, 0.0F, 0xFFF3F5F8, true, pose,
+                buffers, Font.DisplayMode.SEE_THROUGH, 0, LightTexture.FULL_BRIGHT
+            );
+            if (distanceWidth > 0) {
+                minecraft.font.drawInBatch(
+                    distance, textX + nameWidth + gap, 0.0F, 0xFFD8DEE8, true, pose,
+                    buffers, Font.DisplayMode.SEE_THROUGH, 0, LightTexture.FULL_BRIGHT
+                );
+            }
         } finally {
             matrices.popPose();
         }
+    }
+
+    private static String fitName(String name, String distance, Minecraft minecraft) {
+        int distanceWidth = distance == null || distance.isEmpty() ? 0 : minecraft.font.width(distance) + 8;
+        int maxNameWidth = Math.max(24, 132 - distanceWidth);
+        String result = name;
+        while (!result.isEmpty() && minecraft.font.width(result) > maxNameWidth) {
+            result = result.substring(0, result.length() - 1);
+        }
+        return result.length() < name.length() ? result + "…" : result;
+    }
+
+    private static void addQuad(
+        VertexConsumer consumer, Matrix4f pose,
+        float left, float top, float right, float bottom, float z,
+        int red, int green, int blue, int alpha
+    ) {
+        consumer.vertex(pose, left, top, z).color(red, green, blue, alpha);
+        consumer.vertex(pose, right, top, z).color(red, green, blue, alpha);
+        consumer.vertex(pose, right, bottom, z).color(red, green, blue, alpha);
+        consumer.vertex(pose, left, bottom, z).color(red, green, blue, alpha);
     }
 
     /** Draws a compact, waypoint-colored beacon and a distinct marker at ground level. */

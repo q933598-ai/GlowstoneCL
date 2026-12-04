@@ -5,7 +5,8 @@
   "name": "Glowstone Client",
   "description": "Glowstone Java client for Minecraft 1.21.1.",
   "authors": [
-    "Glowstone Team"
+    "Glowstone Team",
+    "squeek502 (AppleSkin HUD assets and saturation overlay)"
   ],
   "contact": {
     "sources": "https://github.com/q933598-ai/GlowstoneCL"
