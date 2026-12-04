@@ -1,17 +1,20 @@
 package ai.glowstone.client;
 
 import ai.glowstone.client.config.GlowstoneConfig;
+import ai.glowstone.client.feature.ArmorBarStyleFeature;
 import ai.glowstone.client.feature.ArmorHudFeature;
 import ai.glowstone.client.feature.AppleSkinHudFeature;
 import ai.glowstone.client.feature.BrandHudFeature;
+import ai.glowstone.client.feature.BrandNametagFeature;
 import ai.glowstone.client.feature.CapeFeature;
 import ai.glowstone.client.feature.CpsHudFeature;
 import ai.glowstone.client.feature.EffectTimersHudFeature;
 import ai.glowstone.client.feature.EnchantmentGlowFeature;
 import ai.glowstone.client.feature.KeystrokesHudFeature;
-import ai.glowstone.client.feature.ToggleMovementFeature;
 import ai.glowstone.client.feature.PerspectiveHudFeature;
 import ai.glowstone.client.feature.StatsHudFeature;
+import ai.glowstone.client.feature.ToggleSneakFeature;
+import ai.glowstone.client.feature.ToggleSprintFeature;
 import ai.glowstone.client.feature.WaypointFeature;
 import ai.glowstone.client.screen.GlowstoneHudEditorScreen;
 import ai.glowstone.client.screen.GlowstoneMenuScreen;
@@ -24,7 +27,6 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import com.mojang.blaze3d.platform.InputConstants;
 import org.lwjgl.glfw.GLFW;
@@ -32,7 +34,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public final class GlowstoneClient implements ClientModInitializer {
-    public static final String VERSION = "0.1.11";
+    public static final String VERSION = "0.1.12";
     private static final Logger LOGGER = LoggerFactory.getLogger("Glowstone");
     private static final FeatureRegistry FEATURES = new FeatureRegistry();
 
@@ -46,8 +48,10 @@ public final class GlowstoneClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         FEATURES.register(new BrandHudFeature());
+        FEATURES.register(new BrandNametagFeature());
         FEATURES.register(new StatsHudFeature());
         FEATURES.register(new ArmorHudFeature());
+        FEATURES.register(new ArmorBarStyleFeature());
         FEATURES.register(new PerspectiveHudFeature());
         FEATURES.register(new EffectTimersHudFeature());
         FEATURES.register(new WaypointFeature());
@@ -56,7 +60,8 @@ public final class GlowstoneClient implements ClientModInitializer {
         FEATURES.register(new EnchantmentGlowFeature());
         FEATURES.register(new CapeFeature());
         FEATURES.register(new KeystrokesHudFeature());
-        FEATURES.register(new ToggleMovementFeature());
+        FEATURES.register(new ToggleSneakFeature());
+        FEATURES.register(new ToggleSprintFeature());
 
         // Restore enabled states and typed module settings before the first HUD frame.
         GlowstoneConfig.load(FEATURES);
@@ -97,9 +102,10 @@ public final class GlowstoneClient implements ClientModInitializer {
                         net.minecraft.network.chat.Component.literal("Waypoint saved: " + waypoint.name()), true);
                 }
             }
-            while (toggleSneakKey.consumeClick()) ToggleMovementFeature.toggleSneak();
-            while (toggleSprintKey.consumeClick()) ToggleMovementFeature.toggleSprint();
-            ToggleMovementFeature.sync(client);
+            while (toggleSneakKey.consumeClick()) ToggleSneakFeature.toggle();
+            while (toggleSprintKey.consumeClick()) ToggleSprintFeature.toggle();
+            ToggleSneakFeature.sync(client);
+            ToggleSprintFeature.sync(client);
         });
 
         LOGGER.info("Glowstone Client {} initialized. Right Shift: ClickGUI, F6: HUD editor, F7: waypoints, F8: quick waypoint, C: Toggle Sneak, V: Toggle Sprint.",

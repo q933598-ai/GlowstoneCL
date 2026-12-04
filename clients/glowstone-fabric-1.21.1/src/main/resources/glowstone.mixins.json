@@ -4,9 +4,10 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "GuiMixin",
+    "ArmorBarMixin",
+    "EntityRendererMixin",
     "LivingEntityRendererMixin",
     "MouseHandlerMixin",
-    "KeyboardHandlerMixin",
     "DebugScreenOverlayMixin",
     "ShaderInstanceMixin",
     "AbstractClientPlayerMixin"

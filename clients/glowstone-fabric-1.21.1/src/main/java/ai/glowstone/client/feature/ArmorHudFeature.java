@@ -7,26 +7,37 @@ import ai.glowstone.core.setting.Setting;
 import ai.glowstone.core.setting.SettingCodecs;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 
-/** Inventory-style armor slots with translucent vanilla-like backgrounds. */
+/** Minimal armor HUD: floating item icons with optional durability values. */
 public final class ArmorHudFeature extends ClientModule {
     private static final EquipmentSlot[] DISPLAY_ORDER = {
         EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
     };
 
+    private static ArmorHudFeature instance;
+
     private final Setting<Boolean> showDurability = new Setting<Boolean>(
-        "show_durability", "Show durability",
-        "Shows the usual Minecraft durability indicator in each armor slot.",
+        "show_durability", "Show durability bar",
+        "Shows the usual Minecraft durability bar on each armor icon.",
+        true, SettingCodecs.BOOLEAN
+    );
+    private final Setting<Boolean> showRemainingDurability = new Setting<Boolean>(
+        "show_remaining_durability", "Show durability number",
+        "Shows how many durability points remain, for example 458.",
         true, SettingCodecs.BOOLEAN
     );
 
     public ArmorHudFeature() {
         super("armor_hud", "Armor Status",
-            "Shows equipped armor in translucent inventory-style slots.",
+            "Shows floating armor icons without slot backgrounds, including remaining durability.",
             FeatureCategory.HUD, true);
         registerSetting(showDurability);
+        registerSetting(showRemainingDurability);
+        instance = this;
     }
 
     @Override
@@ -43,28 +54,49 @@ public final class ArmorHudFeature extends ClientModule {
                 ItemStack stack = minecraft.player.getItemBySlot(slot);
                 int x = ArmorHudLayout.x(slot, screenWidth);
                 int y = ArmorHudLayout.y(slot, screenHeight);
-                drawInventorySlot(graphics, x, y);
                 if (stack.isEmpty()) continue;
+
                 graphics.renderItem(stack, x + 2, y + 2);
                 if (showDurability.value()) {
                     graphics.renderItemDecorations(minecraft.font, stack, x + 2, y + 2);
+                }
+                if (showRemainingDurability.value()) {
+                    drawRemainingDurability(graphics, minecraft.font, stack, x, y);
                 }
             }
         });
     }
 
-    /** Translucent 20x20 slot inspired by the vanilla inventory slot surface. */
-    public static void drawInventorySlot(net.minecraft.client.gui.GuiGraphics graphics, int x, int y) {
-        graphics.fill(x, y, x + ArmorHudLayout.CELL_SIZE, y + ArmorHudLayout.CELL_SIZE, 0xA05A5A5A);
-        graphics.fill(x + 1, y + 1, x + ArmorHudLayout.CELL_SIZE - 1,
-            y + ArmorHudLayout.CELL_SIZE - 1, 0x76505050);
-        graphics.fill(x + 2, y + 2, x + ArmorHudLayout.CELL_SIZE - 2,
-            y + ArmorHudLayout.CELL_SIZE - 2, 0x60404040);
-        graphics.fill(x + 1, y + 1, x + ArmorHudLayout.CELL_SIZE - 1, y + 2, 0x80FFFFFF);
-        graphics.fill(x + 1, y + 2, x + 2, y + ArmorHudLayout.CELL_SIZE - 1, 0x70FFFFFF);
-        graphics.fill(x + 2, y + ArmorHudLayout.CELL_SIZE - 2,
-            x + ArmorHudLayout.CELL_SIZE - 1, y + ArmorHudLayout.CELL_SIZE - 1, 0x80000000);
-        graphics.fill(x + ArmorHudLayout.CELL_SIZE - 2, y + 2,
-            x + ArmorHudLayout.CELL_SIZE - 1, y + ArmorHudLayout.CELL_SIZE - 2, 0x80000000);
+    /** Kept for the HUD editor; intentionally draws nothing so armor icons have no slot panels. */
+    @Deprecated
+    public static void drawInventorySlot(GuiGraphics graphics, int x, int y) {
+        // Transparent, background-free armor HUD.
+    }
+
+    public static void drawRemainingDurability(
+        GuiGraphics graphics, Font font, ItemStack stack, int x, int y
+    ) {
+        ArmorHudFeature feature = instance;
+        if (feature == null || !feature.isEnabled()
+            || !feature.showRemainingDurability.value() || stack == null
+            || stack.isEmpty() || stack.getMaxDamage() <= 0) {
+            return;
+        }
+
+        int maximum = stack.getMaxDamage();
+        int remaining = Math.max(0, maximum - stack.getDamageValue());
+        String value = Integer.toString(remaining);
+        int color = remaining <= maximum * 0.10F ? 0xFFFF6666
+            : remaining <= maximum * 0.30F ? 0xFFFFCF70 : 0xFFFFFFFF;
+
+        float scale = 0.58F;
+        graphics.pose().pushPose();
+        graphics.pose().translate(
+            x + ArmorHudLayout.CELL_SIZE - 1 - font.width(value) * scale,
+            y + 13.0F, 0.0F
+        );
+        graphics.pose().scale(scale, scale, 1.0F);
+        graphics.drawString(font, value, 0, 0, color, true);
+        graphics.pose().popPose();
     }
 }

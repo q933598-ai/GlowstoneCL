@@ -42,7 +42,7 @@ const OFFLINE_SKIN_INJECTOR_URL: &str =
 const OFFLINE_SKIN_INJECTOR_SHA256: &str =
     "ca9586df45a1ca8065e575f24fbf1eb057f1ec17f1996d170346d654ea0b76c0";
 const OFFLINE_SKIN_INJECTOR_SIZE: usize = 175_821;
-const GLOWSTONE_CLIENT_VERSION: &str = "0.1.11";
+const GLOWSTONE_CLIENT_VERSION: &str = "0.1.12";
 const GLOWSTONE_CLIENT_RELEASE_URL: &str = "https://github.com/q933598-ai/GlowstoneCL/releases/download/glowstone-dev";
 const GLOWSTONE_CLIENT_ASSET: &str = "glowstone-client-fabric-1.21.1.jar";
 const GLOWSTONE_CLIENT_SHA256_ASSET: &str = "glowstone-client-fabric-1.21.1.jar.sha256";
@@ -390,7 +390,7 @@ pub async fn launch_instance(
 /// Installs a curated client-side performance and utility pack into Glowstone profiles.
 /// Modrinth resolves exact Minecraft 1.21.1 + Fabric versions and their required dependencies.
 async fn ensure_glowstone_default_mods(instance: &GameInstance, log: &LaunchLog) {
-    const DEFAULT_MODS: [(&str, &str); 10] = [
+    const DEFAULT_MODS: [(&str, &str); 11] = [
         ("Sodium", "AANobbMI"),
         ("Lithium", "gvQqBUqZ"),
         ("FerriteCore", "uXXizFIs"),
@@ -401,6 +401,7 @@ async fn ensure_glowstone_default_mods(instance: &GameInstance, log: &LaunchLog)
         ("Dynamic FPS", "LQ3K71Q1"),
         ("Sodium Extra", "PtjYWJkn"),
         ("Mod Menu", "mOgUt4GM"),
+        ("AppleSkin", "EsAfCjCV"),
     ];
 
     let instance_dir = match store::instance_directory(&instance.id.0) {
@@ -421,12 +422,12 @@ async fn ensure_glowstone_default_mods(instance: &GameInstance, log: &LaunchLog)
         let _ = tokio::fs::remove_file(&old_marker).await;
     }
 
-    let marker = instance_dir.join(".glowstone-default-mods-v2");
+    let marker = instance_dir.join(".glowstone-default-mods-v3");
     if tokio::fs::try_exists(&marker).await.unwrap_or(false) {
         return;
     }
 
-    push_launch_log(log, "Устанавливаю стандартный набор Glowstone: Sodium и оптимизационные моды…");
+    push_launch_log(log, "Устанавливаю стандартный набор Glowstone: Sodium, оптимизационные моды и AppleSkin…");
     let mut failures = Vec::new();
     for (name, project_id) in DEFAULT_MODS {
         match crate::mods::install(instance.clone(), project_id.to_owned()).await {
@@ -441,7 +442,7 @@ async fn ensure_glowstone_default_mods(instance: &GameInstance, log: &LaunchLog)
     if failures.is_empty() {
         if let Err(error) = tokio::fs::write(
             &marker,
-            "Glowstone default mod bundle v2: Sodium, Lithium, FerriteCore, ModernFix, ImmediatelyFast, Entity Culling, More Culling, Dynamic FPS, Sodium Extra, Mod Menu.\n",
+            "Glowstone default mod bundle v3: Sodium, Lithium, FerriteCore, ModernFix, ImmediatelyFast, Entity Culling, More Culling, Dynamic FPS, Sodium Extra, Mod Menu, AppleSkin.\n",
         ).await {
             push_launch_log(log, format!("Не удалось сохранить маркер набора модов: {error}"));
         } else {

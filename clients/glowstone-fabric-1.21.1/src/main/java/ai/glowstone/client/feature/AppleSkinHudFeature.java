@@ -5,6 +5,7 @@ import ai.glowstone.core.feature.FeatureCategory;
 import ai.glowstone.core.setting.Setting;
 import ai.glowstone.core.setting.SettingCodecs;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.core.component.DataComponents;
@@ -79,6 +80,8 @@ public final class AppleSkinHudFeature extends ClientModule {
 
     /** Called at the tail of Gui.renderFood after Minecraft has drawn its original food icons. */
     public static void renderFoodOverlay(GuiGraphics graphics, Player player, int top, int right) {
+        // Let the bundled AppleSkin mod render its full native overlay when installed.
+        if (FabricLoader.getInstance().isModLoaded("appleskin")) return;
         AppleSkinHudFeature feature = instance;
         if (feature != null && feature.isEnabled() && player != null) {
             feature.renderOverlay(graphics, player, top, right);

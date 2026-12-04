@@ -111,6 +111,7 @@ public final class GlowstoneHudEditorScreen extends Screen {
             } else {
                 graphics.renderItem(stack, x + 2, y + 2);
                 graphics.renderItemDecorations(font, stack, x + 2, y + 2);
+                ArmorHudFeature.drawRemainingDurability(graphics, font, stack, x, y);
             }
             if (dragging) graphics.renderOutline(x, y, ArmorHudLayout.CELL_SIZE,
                 ArmorHudLayout.CELL_SIZE, 0xFFFFFFFF);
