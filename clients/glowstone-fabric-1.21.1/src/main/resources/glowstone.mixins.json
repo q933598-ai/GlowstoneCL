@@ -6,6 +6,7 @@
     "GuiMixin",
     "ArmorBarMixin",
     "EntityRendererMixin",
+    "KeyMappingAccessor",
     "LivingEntityRendererMixin",
     "MouseHandlerMixin",
     "DebugScreenOverlayMixin",

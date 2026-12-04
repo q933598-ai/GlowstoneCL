@@ -1,11 +1,13 @@
 package ai.glowstone.client.feature;
 
 import ai.glowstone.client.GlowstoneClient;
+import ai.glowstone.client.mixin.KeyMappingAccessor;
 import ai.glowstone.core.feature.ClientModule;
 import ai.glowstone.core.feature.FeatureCategory;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
@@ -50,11 +52,20 @@ public final class ToggleSprintFeature extends ClientModule {
     }
 
     private static boolean isPhysicalSprintDown(Minecraft minecraft) {
-        if (minecraft == null || minecraft.options == null
-            || minecraft.options.keySprint.getKey().getType() != InputConstants.Type.KEYSYM) return false;
-        int keyCode = minecraft.options.keySprint.getKey().getValue();
-        if (keyCode < 0 || keyCode > GLFW.GLFW_KEY_LAST) return false;
-        return GLFW.glfwGetKey(minecraft.getWindow().getWindow(), keyCode) == GLFW.GLFW_PRESS;
+        if (minecraft == null || minecraft.options == null) return false;
+        KeyMapping mapping = minecraft.options.keySprint;
+        InputConstants.Key bound = ((KeyMappingAccessor) (Object) mapping).glowstone$getBoundKey();
+        int value = bound.getValue();
+        long window = minecraft.getWindow().getWindow();
+        if (bound.getType() == InputConstants.Type.KEYSYM) {
+            return value >= 0 && value <= GLFW.GLFW_KEY_LAST
+                && GLFW.glfwGetKey(window, value) == GLFW.GLFW_PRESS;
+        }
+        if (bound.getType() == InputConstants.Type.MOUSE) {
+            return value >= 0 && value <= GLFW.GLFW_MOUSE_BUTTON_LAST
+                && GLFW.glfwGetMouseButton(window, value) == GLFW.GLFW_PRESS;
+        }
+        return false;
     }
 
     @Override

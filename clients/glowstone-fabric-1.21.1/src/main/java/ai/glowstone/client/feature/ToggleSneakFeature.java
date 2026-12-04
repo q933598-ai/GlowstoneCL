@@ -1,12 +1,14 @@
 package ai.glowstone.client.feature;
 
 import ai.glowstone.client.GlowstoneClient;
+import ai.glowstone.client.mixin.KeyMappingAccessor;
 import ai.glowstone.core.feature.ClientModule;
 import ai.glowstone.core.feature.FeatureCategory;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import com.mojang.blaze3d.platform.InputConstants;
 import org.lwjgl.glfw.GLFW;
 
 /** Independent toggle-sneak module. Physical Shift always takes priority. */
@@ -40,15 +42,23 @@ public final class ToggleSneakFeature extends ClientModule {
         minecraft.options.keyShift.setDown(physicalDown || (enabled && toggled));
     }
 
-    private static boolean isPhysicalKeyDown(Minecraft minecraft, net.minecraft.client.KeyMapping mapping) {
-        if (mapping.getKey().getType() != InputConstants.Type.KEYSYM) return false;
-        int keyCode = mapping.getKey().getValue();
-        if (keyCode < 0 || keyCode > GLFW.GLFW_KEY_LAST) return false;
-        return GLFW.glfwGetKey(minecraft.getWindow().getWindow(), keyCode) == GLFW.GLFW_PRESS;
+    private static boolean isPhysicalKeyDown(Minecraft minecraft, KeyMapping mapping) {
+        InputConstants.Key bound = ((KeyMappingAccessor) (Object) mapping).glowstone$getBoundKey();
+        int value = bound.getValue();
+        long window = minecraft.getWindow().getWindow();
+        if (bound.getType() == InputConstants.Type.KEYSYM) {
+            return value >= 0 && value <= GLFW.GLFW_KEY_LAST
+                && GLFW.glfwGetKey(window, value) == GLFW.GLFW_PRESS;
+        }
+        if (bound.getType() == InputConstants.Type.MOUSE) {
+            return value >= 0 && value <= GLFW.GLFW_MOUSE_BUTTON_LAST
+                && GLFW.glfwGetMouseButton(window, value) == GLFW.GLFW_PRESS;
+        }
+        return false;
     }
 
     @Override
     protected void onInitialize() {
-        // Physical input is polled directly so a lost key-release event cannot leave sneak stuck.
+        // Polls the actual bound key, so a lost release event cannot leave sneak stuck.
     }
 }
