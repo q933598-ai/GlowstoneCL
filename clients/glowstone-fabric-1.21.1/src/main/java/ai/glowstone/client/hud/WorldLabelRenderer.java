@@ -99,10 +99,10 @@ public final class WorldLabelRenderer {
         float left, float top, float right, float bottom, float z,
         int red, int green, int blue, int alpha
     ) {
-        consumer.vertex(pose, left, top, z).color(red, green, blue, alpha);
-        consumer.vertex(pose, right, top, z).color(red, green, blue, alpha);
-        consumer.vertex(pose, right, bottom, z).color(red, green, blue, alpha);
-        consumer.vertex(pose, left, bottom, z).color(red, green, blue, alpha);
+        consumer.addVertex(pose, left, top, z).setColor(red, green, blue, alpha);
+        consumer.addVertex(pose, right, top, z).setColor(red, green, blue, alpha);
+        consumer.addVertex(pose, right, bottom, z).setColor(red, green, blue, alpha);
+        consumer.addVertex(pose, left, bottom, z).setColor(red, green, blue, alpha);
     }
 
     /** Draws a compact, waypoint-colored beacon and a distinct marker at ground level. */
