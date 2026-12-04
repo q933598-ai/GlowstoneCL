@@ -416,7 +416,7 @@ async fn ensure_glowstone_default_mods(instance: &GameInstance, log: &LaunchLog)
     let old_marker = instance_dir.join(".glowstone-default-mods-v1");
     if tokio::fs::try_exists(&old_marker).await.unwrap_or(false) {
         match crate::mods::remove(&instance.id.0, "EsAfCjCV") {
-            Ok(_) => push_launch_log(log, "Убран отдельный AppleSkin: его HUD теперь встроен в Glowstone Client."),
+            Ok(_) => push_launch_log(log, "Старая управляемая копия AppleSkin очищена перед установкой актуального набора."),
             Err(_) => {}
         }
         let _ = tokio::fs::remove_file(&old_marker).await;

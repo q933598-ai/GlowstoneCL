@@ -5,7 +5,7 @@
   "client": [
     "GuiMixin",
     "ArmorBarMixin",
-    "EntityRendererMixin",
+    "PlayerRendererMixin",
     "KeyMappingAccessor",
     "LivingEntityRendererMixin",
     "MouseHandlerMixin",

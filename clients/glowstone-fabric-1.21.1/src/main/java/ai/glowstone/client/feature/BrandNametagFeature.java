@@ -70,6 +70,6 @@ public final class BrandNametagFeature extends ClientModule {
 
     @Override
     protected void onInitialize() {
-        // EntityRendererMixin draws the badge in the nameplate's camera-facing coordinate space.
+        // PlayerRendererMixin draws the badge in the nameplate's camera-facing coordinate space.
     }
 }
