@@ -41,6 +41,11 @@ public final class BrandNametagFeature extends ClientModule {
         float left = -totalWidth / 2.0F;
         float top = -11.0F;
 
+        poseStack.pushPose();
+        poseStack.translate(0.0F, entity.getBbHeight() + 0.5F, 0.0F);
+        poseStack.mulPose(minecraft.getEntityRenderDispatcher().cameraOrientation());
+        poseStack.scale(-0.025F, -0.025F, 0.025F);
+
         Matrix4f matrix = poseStack.last().pose();
         VertexConsumer icon = buffers.getBuffer(RenderType.debugQuads());
         // A compact blocky crystal cluster, drawn as a crisp white Glowstone emblem.
@@ -55,6 +60,7 @@ public final class BrandNametagFeature extends ClientModule {
             0xFFFFFFFF, true, matrix, buffers,
             Font.DisplayMode.NORMAL, 0, packedLight
         );
+        poseStack.popPose();
     }
 
     private static void addQuad(

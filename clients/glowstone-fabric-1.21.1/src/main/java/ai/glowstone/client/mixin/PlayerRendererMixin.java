@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Adds Glowstone's client badge in the actual player-renderer nameplate path. */
 @Mixin(PlayerRenderer.class)
 abstract class PlayerRendererMixin {
-    @Inject(method = "renderNameTag", at = @At("HEAD"))
+    @Inject(method = "renderNameTag", at = @At("TAIL"))
     private void glowstone$renderBrandBadge(
         AbstractClientPlayer entity, Component displayName, PoseStack poseStack,
         MultiBufferSource buffers, int packedLight, float partialTick,
