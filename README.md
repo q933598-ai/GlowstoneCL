@@ -33,7 +33,7 @@ The `test/glowstonecl` branch includes:
 - a Prism-style build library with a compact create action, a separate create form, context-click creation, saved favourite profiles, and Java version filters for releases, snapshots, old beta and alpha/classic versions;
 - per-instance settings from the build card: minimum/maximum Java memory, an optional Java executable override, JVM and game arguments, window resolution, environment variables, and the Java mod loader; settings are saved separately for every instance and applied on the next launch;
 - per-instance content management: browse and delete saved worlds, open the saves/screenshots/mods directories, preview and remove screenshots, and manage the Java multiplayer server list through the standard compressed NBT `servers.dat` format. The Create World action launches that profile; the actual world is created in Minecraft's Singleplayer menu;
-- an installed Java mod inventory that scans every JAR in the selected instance's `mods/` folder, including manually copied and modpack files, with safe removal and manifest cleanup for Modrinth/CurseForge-managed entries;
+- an installed Java mod inventory that scans every JAR in the selected instance's `mods/` folder, including manually copied and modpack files, with safe removal and manifest cleanup for Modrinth-managed entries;
 - subtle animated ambient background lighting, a fade between pages, and animated overlays that also work with user-selected wallpapers;
 - Discord Rich Presence uses one shared Application ID compiled into the launcher, reconnects when the desktop Discord client restarts, and switches between launcher and in-game profile status;
 - a centered live launch diagnostics window for Java and Horizon: CrustCore preparation events, Minecraft `logs/latest.log` tail, Horizon stdout/stderr, final exit status, and copyable error/full-log actions;
@@ -44,14 +44,12 @@ The `test/glowstonecl` branch includes:
 - a language selector for Russian and English; primary navigation/profile labels are translated, while full-screen translation remains in progress;
 - persistent Recent Play history for Java and Horizon launches, with quick relaunch actions;
 - a first **Glowstone Java client adapter** for Minecraft 1.21.1 + Fabric. GlowstoneCL downloads its release JAR on first launch, validates the sidecar SHA-256 and Fabric manifest, installs it only into that profile's `mods/` folder, and leaves unrelated user mods untouched. In game it provides a compact Right Shift ClickGUI, a safe Glowstone label while F3 is open, module toggles, an FPS/coordinates HUD, four draggable vanilla-style armor inventory slots (positioned with F6 HUD Editor), a local-player name tag injected into the F5 player-model render pass, potion-effect countdowns cached per game tick and drawn over vanilla effect icons, dimension-aware world waypoints (F7 manager / F8 quick-add) synchronized into Xaero's active map waypoint set with modern and legacy API support, AppleSkin-style hunger restoration outlines drawn around the exact vanilla food icons with selectable highlight colors, and cached world-marker labels to reduce per-frame allocations, FPS/coordinates that move up when the brand panel is disabled, and a visible Glowstone Client label while F3 is open;
-- a **CurseForge Java mod catalogue** for Forge, Fabric, NeoForge and Quilt. The official API key is saved only in the operating-system credential store; installed JARs are SHA-1 checked and tracked per instance;
 - a **Modrinth modpack catalogue and .mrpack installer**. Each import creates a new Java instance, validates pack paths, file sizes and hashes, extracts client overrides, and pins the loader build specified by the pack index.
 
 The Horizon game binary is currently provided for **Linux x86_64** and **Windows x64**. The Java backend supports the platform/runtime combinations provided by CrustCore.
 
 ## Not implemented yet
 
-- CurseForge modpack ZIP import and Horizon modpack conversion/import;
 - full modpack export and automatic modpack updates;
 - automatic updates for installed mods;
 - a detailed download queue/progress view and log/crash-report browser;
@@ -130,14 +128,15 @@ A custom Microsoft Application (client) ID is optional. GlowstoneCL uses CrustCo
 | Horizon Offline fork | Implemented as a separate runtime; requires local Minecraft 26.3 + Java 25 |
 | Microsoft browser sign-in (official client by default) and token refresh | Implemented |
 | Modrinth Java mod catalogue and installation | Implemented for Fabric, Forge, NeoForge and Quilt; version/loader filtered |
-| CurseForge Java mod catalogue and installation | Implemented; API key is kept in the OS credential store |
 | Required Modrinth mod dependencies, cached icons and file hash verification | Implemented |
 | Modrinth .mrpack discovery and isolated Java-profile installation | Implemented; loader build and file hashes are pinned/verified |
 | Horizon Registry content-HMOD catalogue, SHA-256 and manifest checks | Implemented for unsigned Minecraft 26.3 content mods |
 | Per-instance mod action on non-Vanilla Java and Horizon builds | Implemented |
 | Native Horizon mod builds, signed HMOD verification and WebAssembly HMOD support | Planned |
-| CurseForge modpack ZIP import, Horizon modpack conversion and modpack updates | Planned |
+| Horizon modpack conversion and modpack updates | Planned |
 | Automatic mod updates and detailed download queue/progress UI | Planned |
+| Glowstone Social: friend requests, presence and privacy controls | Planned |
+| Peer-to-peer multiplayer world invitations and encrypted transport | Planned |
 | Download queue, detailed progress and logs UI | Planned |
 | Installers and distribution packages | Planned |
 
