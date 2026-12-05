@@ -1262,7 +1262,12 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 String::new()
             };
         }
-        Message::JavaDefaultPathChanged(value) => app.data.settings.java_default_path = value,
+        Message::JavaDefaultPathChanged(value) => {
+            app.data.settings.java_default_path = value.clone();
+            if !app.show_instance_creator {
+                app.create_java_path = value;
+            }
+        }
         Message::PickDefaultJava => {
             return iced::Task::perform(
                 async {
@@ -1278,7 +1283,9 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
         Message::DefaultJavaPicked(path) => {
             if let Some(path) = path {
                 app.data.settings.java_default_path = path.clone();
-                app.create_java_path = path;
+                if !app.show_instance_creator {
+                    app.create_java_path = path;
+                }
             }
         }
         Message::JavaDefaultMemoryMinChanged(value) => app.data.settings.java_default_memory_min = value,
