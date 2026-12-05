@@ -6,10 +6,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use argon2::{
-    Argon2,
-    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
-};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use ring::signature::{ED25519, UnparsedPublicKey};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path as RoutePath, Query, State},
@@ -23,6 +21,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 const SESSION_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
+const CHALLENGE_TTL_SECONDS: i64 = 60;
 const PRESENCE_TTL_SECONDS: i64 = 90;
 const INVITE_TTL_SECONDS: i64 = 5 * 60;
 
@@ -95,11 +94,22 @@ struct AuthResponse {
 }
 
 #[derive(Debug, Deserialize)]
-struct AuthRequest {
-    username: String,
-    password: String,
-    #[serde(default)]
-    display_name: Option<String>,
+struct ChallengeRequest {
+    public_key: String,
+}
+
+#[derive(Debug, Serialize)]
+struct ChallengeResponse {
+    challenge: String,
+    expires_at: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct IdentifyRequest {
+    public_key: String,
+    challenge: String,
+    signature: String,
+    display_name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -184,18 +194,9 @@ fn db_error(error: rusqlite::Error) -> ApiError {
     ApiError::internal()
 }
 
-fn username_valid(username: &str) -> bool {
-    (3..=16).contains(&username.len())
-        && username.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-}
-
 fn display_name_valid(name: &str) -> bool {
     let count = name.chars().count();
     (1..=32).contains(&count) && !name.chars().any(char::is_control)
-}
-
-fn password_valid(password: &str) -> bool {
-    (10..=128).contains(&password.len()) && !password.contains('\0')
 }
 
 fn new_token() -> String {
@@ -266,58 +267,107 @@ fn blocked_either_way(connection: &Connection, a: &str, b: &str) -> Result<bool,
 
 async fn health() -> &'static str { "ok" }
 
-async fn register(
-    State(state): State<AppState>,
-    Json(input): Json<AuthRequest>,
-) -> ApiResult<AuthResponse> {
-    let username = input.username.trim().to_ascii_lowercase();
-    let display_name = input.display_name.as_deref().unwrap_or(&username).trim();
-    if !username_valid(&username) {
-        return Err(ApiError::bad_request("Glowstone ID должен содержать 3–16 латинских букв, цифр или _."));
+fn decode_public_key(encoded: &str) -> Result<Vec<u8>, ApiError> {
+    let bytes = BASE64.decode(encoded)
+        .map_err(|_| ApiError::bad_request("Некорректный публичный ключ профиля."))?;
+    if bytes.len() != 32 {
+        return Err(ApiError::bad_request("Публичный ключ Ed25519 должен содержать 32 байта."));
     }
-    if !display_name_valid(display_name) {
-        return Err(ApiError::bad_request("Имя должно содержать от 1 до 32 символов."));
-    }
-    if !password_valid(&input.password) {
-        return Err(ApiError::bad_request("Пароль должен содержать от 10 до 128 символов."));
-    }
-
-    let salt = SaltString::encode_b64(Uuid::new_v4().as_bytes()).map_err(|_| ApiError::internal())?;
-    let password_hash = Argon2::default()
-        .hash_password(input.password.as_bytes(), &salt)
-        .map_err(|_| ApiError::internal())?
-        .to_string();
-
-    let connection = db(&state)?;
-    let user_id = Uuid::new_v4().to_string();
-    if let Err(error) = connection.execute(
-        "INSERT INTO users(id, username, display_name, password_hash, created_at) VALUES(?1, ?2, ?3, ?4, ?5)",
-        params![user_id, username, display_name, password_hash, now()],
-    ) {
-        if matches!(error, rusqlite::Error::SqliteFailure(ref detail, _) if detail.code == rusqlite::ErrorCode::ConstraintViolation) {
-            return Err(ApiError::conflict("Этот Glowstone ID уже занят."));
-        }
-        return Err(db_error(error));
-    }
-    Ok(Json(create_session(&connection, &user_id)?))
+    Ok(bytes)
 }
 
-async fn login(
+fn friend_code(public_key: &[u8]) -> String {
+    let fingerprint = format!("{:x}", Sha256::digest(public_key));
+    format!("g{}", &fingerprint[..15])
+}
+
+async fn auth_challenge(
     State(state): State<AppState>,
-    Json(input): Json<AuthRequest>,
-) -> ApiResult<AuthResponse> {
-    let username = input.username.trim();
+    Json(input): Json<ChallengeRequest>,
+) -> ApiResult<ChallengeResponse> {
+    let public_key = decode_public_key(&input.public_key)?;
+    let public_key = BASE64.encode(public_key);
+    let challenge = new_token();
+    let expires_at = now() + CHALLENGE_TTL_SECONDS;
     let connection = db(&state)?;
-    let account = connection.query_row(
-        "SELECT id, password_hash FROM users WHERE username = ?1 COLLATE NOCASE",
-        [username],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    connection.execute(
+        "DELETE FROM auth_challenges WHERE expires_at <= ?1",
+        [now()],
+    ).map_err(db_error)?;
+    connection.execute(
+        "INSERT OR REPLACE INTO auth_challenges(public_key, challenge, expires_at) VALUES(?1, ?2, ?3)",
+        params![public_key, challenge, expires_at],
+    ).map_err(db_error)?;
+    Ok(Json(ChallengeResponse { challenge, expires_at }))
+}
+
+async fn identify(
+    State(state): State<AppState>,
+    Json(input): Json<IdentifyRequest>,
+) -> ApiResult<AuthResponse> {
+    if !display_name_valid(input.display_name.trim()) {
+        return Err(ApiError::bad_request("Имя Minecraft-профиля должно содержать от 1 до 32 символов."));
+    }
+    if input.challenge.len() > 128 {
+        return Err(ApiError::bad_request("Некорректный запрос авторизации."));
+    }
+    let public_key_bytes = decode_public_key(&input.public_key)?;
+    let public_key = BASE64.encode(&public_key_bytes);
+    let signature = BASE64.decode(&input.signature)
+        .map_err(|_| ApiError::bad_request("Некорректная подпись профиля."))?;
+    if signature.len() != 64 {
+        return Err(ApiError::bad_request("Подпись Ed25519 должна содержать 64 байта."));
+    }
+
+    let connection = db(&state)?;
+    let challenge_row: Option<(String, i64)> = connection.query_row(
+        "SELECT challenge, expires_at FROM auth_challenges WHERE public_key = ?1",
+        [&public_key],
+        |row| Ok((row.get(0)?, row.get(1)?)),
     ).optional().map_err(db_error)?;
-    let Some((user_id, stored_hash)) = account else { return Err(ApiError::unauthorized()); };
-    let parsed = PasswordHash::new(&stored_hash).map_err(|_| ApiError::internal())?;
-    if Argon2::default().verify_password(input.password.as_bytes(), &parsed).is_err() {
+    let Some((expected_challenge, expires_at)) = challenge_row else {
+        return Err(ApiError::unauthorized());
+    };
+    if expires_at <= now() || expected_challenge != input.challenge {
         return Err(ApiError::unauthorized());
     }
+    UnparsedPublicKey::new(&ED25519, &public_key_bytes)
+        .verify(input.challenge.as_bytes(), &signature)
+        .map_err(|_| ApiError::unauthorized())?;
+
+    connection.execute(
+        "DELETE FROM auth_challenges WHERE public_key = ?1 AND challenge = ?2",
+        params![public_key, input.challenge],
+    ).map_err(db_error)?;
+
+    let user_id: Option<String> = connection.query_row(
+        "SELECT user_id FROM identity_keys WHERE public_key = ?1",
+        [&public_key],
+        |row| row.get(0),
+    ).optional().map_err(db_error)?;
+    let user_id = if let Some(user_id) = user_id {
+        connection.execute(
+            "UPDATE users SET display_name = ?1 WHERE id = ?2",
+            params![input.display_name.trim(), user_id],
+        ).map_err(db_error)?;
+        user_id
+    } else {
+        let user_id = Uuid::new_v4().to_string();
+        let code = friend_code(&public_key_bytes);
+        // Password login is not part of this protocol. The legacy NOT NULL column
+        // remains for databases created by earlier builds and stores only a marker.
+        connection.execute(
+            "INSERT INTO users(id, username, display_name, password_hash, created_at)
+             VALUES(?1, ?2, ?3, 'key-auth-only', ?4)",
+            params![user_id, code, input.display_name.trim(), now()],
+        ).map_err(db_error)?;
+        connection.execute(
+            "INSERT INTO identity_keys(public_key, user_id, created_at) VALUES(?1, ?2, ?3)",
+            params![public_key, user_id, now()],
+        ).map_err(db_error)?;
+        user_id
+    };
+
     Ok(Json(create_session(&connection, &user_id)?))
 }
 
@@ -755,6 +805,16 @@ fn initialize_database(path: &Path) -> Result<Connection, Box<dyn std::error::Er
            password_hash TEXT NOT NULL,
            created_at INTEGER NOT NULL
          );
+         CREATE TABLE IF NOT EXISTS identity_keys (
+           public_key TEXT PRIMARY KEY NOT NULL,
+           user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+           created_at INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS auth_challenges (
+           public_key TEXT PRIMARY KEY NOT NULL,
+           challenge TEXT NOT NULL,
+           expires_at INTEGER NOT NULL
+         );
          CREATE TABLE IF NOT EXISTS sessions (
            token_hash TEXT PRIMARY KEY NOT NULL,
            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -814,8 +874,8 @@ fn initialize_database(path: &Path) -> Result<Connection, Box<dyn std::error::Er
 fn app() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
-        .route("/v1/auth/register", post(register))
-        .route("/v1/auth/login", post(login))
+        .route("/v1/auth/challenge", post(auth_challenge))
+        .route("/v1/auth/identify", post(identify))
         .route("/v1/auth/logout", post(logout))
         .route("/v1/me", get(me))
         .route("/v1/users/search", get(search_users))
@@ -857,12 +917,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn username_validation_is_strict_and_case_independent() {
-        assert!(username_valid("glow_user9"));
-        assert!(!username_valid("ab"));
-        assert!(!username_valid("bad-name"));
-        assert!(!username_valid("имя"));
-        assert!(!username_valid("name with spaces"));
+    fn friend_codes_are_short_and_deterministic() {
+        let code = friend_code(&[7_u8; 32]);
+        assert_eq!(code.len(), 16);
+        assert!(code.starts_with('g'));
+        assert_eq!(code, friend_code(&[7_u8; 32]));
+        assert_ne!(code, friend_code(&[8_u8; 32]));
     }
 
     #[test]
@@ -870,13 +930,6 @@ mod tests {
         assert!(display_name_valid("Glowstone Player"));
         assert!(!display_name_valid(""));
         assert!(!display_name_valid("bad\nname"));
-    }
-
-    #[test]
-    fn passwords_have_reasonable_bounds() {
-        assert!(password_valid("very-long-demo-password"));
-        assert!(!password_valid("short"));
-        assert!(!password_valid(&"x".repeat(129)));
     }
 
     #[test]
