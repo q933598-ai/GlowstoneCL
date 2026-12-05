@@ -131,7 +131,8 @@ The following integrations remain future work:
 - Java custom-cape rendering modules and version/loader compatibility;
 - Horizon native cape rendering module and native build/install pipeline;
 - optional account-backed cape synchronisation for other GlowstoneCL users;
-- CurseForge catalogue and API integration;
+- Glowstone accounts, friend requests, privacy controls and presence synchronisation;
+- secure peer-to-peer world sessions with a Minecraft connection tunnel;
 - full modpack import/export and one-click Modrinth `.mrpack` installation;
 - automatic updates for installed mods;
 - detailed download queue, progress and cancellation UI;
@@ -139,7 +140,7 @@ The following integrations remain future work:
 - instance import/export and packaged GlowstoneCL installers.
 
 Potential future crates (`glowstone-java`, `glowstone-horizon`,
-`glowstone-auth`, `glowstone-modrinth`, `glowstone-curseforge` and
+`glowstone-auth`, `glowstone-modrinth` and
 `glowstone-downloads`) are refactoring boundaries, not currently separate
 workspace crates.
 
