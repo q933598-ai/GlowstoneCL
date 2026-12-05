@@ -106,7 +106,7 @@ pub enum Message {
     SocialConnect,
     CopySocialCode,
     SocialSearchChanged(String),
-    SocialAuthFinished(Result<(String, social::SocialClient, social::SocialUser), String>),
+    SocialAuthFinished(String, Result<(social::SocialClient, social::SocialUser), String>),
     SocialDashboardLoaded(Result<social::SocialDashboard, String>),
     SocialSearch,
     SocialSearchLoaded(Result<Vec<social::SocialUser>, String>),
@@ -668,12 +668,8 @@ pub fn initial_task(app: &App) -> iced::Task<Message> {
         {
             let profile_id = profile.id.clone();
             tasks.push(iced::Task::perform(
-                async move {
-                    social::SocialClient::connect_profile(&server, &profile)
-                        .await
-                        .map(|(client, user)| (profile_id, client, user))
-                },
-                Message::SocialAuthFinished,
+                async move { social::SocialClient::connect_profile(&server, &profile).await },
+                move |result| Message::SocialAuthFinished(profile_id, result),
             ));
         }
     }
@@ -1834,6 +1830,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                     .map(|error| format!("Не удалось сохранить активный аккаунт: {error}"))
                     .or_else(|| Some("Активный аккаунт изменён.".into()));
                 if app.page == Page::Social {
+                    app.social_busy = false;
                     app.social_client = None;
                     app.social_user = None;
                     app.social_profile_id = None;
@@ -2808,15 +2805,12 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 return iced::clipboard::write::<Message>(user.username.clone());
             }
         }
-        Message::SocialAuthFinished(result) => {
+        Message::SocialAuthFinished(profile_id, result) => {
+            if app.data.settings.selected_account_id.as_deref() != Some(profile_id.as_str()) {
+                return iced::Task::none();
+            }
             match result {
-                Ok((profile_id, client, user)) => {
-                    if app.data.settings.selected_account_id.as_deref() != Some(profile_id.as_str()) {
-                        app.social_busy = false;
-                        return iced::Task::none();
-                    }
-                    return complete_social_session(app, profile_id, client, user);
-                }
+                Ok((client, user)) => return complete_social_session(app, profile_id, client, user),
                 Err(error) => {
                     app.social_busy = false;
                     app.social_client = None;
@@ -3652,12 +3646,8 @@ fn social_connect_task(app: &mut App) -> iced::Task<Message> {
     app.social_requests.clear();
     app.social_invites.clear();
     iced::Task::perform(
-        async move {
-            social::SocialClient::connect_profile(&server, &profile)
-                .await
-                .map(|(client, user)| (profile_id, client, user))
-        },
-        Message::SocialAuthFinished,
+        async move { social::SocialClient::connect_profile(&server, &profile).await },
+        move |result| Message::SocialAuthFinished(profile_id, result),
     )
 }
 
