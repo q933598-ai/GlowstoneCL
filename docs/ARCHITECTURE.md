@@ -147,9 +147,16 @@ workspace crates.
 ## Security principles
 
 - Keep Microsoft refresh tokens in the OS credential store, not in plaintext
-  configuration files.
-- Never put access tokens in process arguments.
+  configuration files; keep short-lived access tokens in memory only.
+- Never put access tokens in process arguments or include credentials in
+  presence, invitations, crash reports or download URLs.
 - Verify downloaded Horizon artifacts against the version-bound release
   signature and checksums before extracting or running them.
-- Validate archive paths before extracting modpacks to prevent path traversal.
+- Verify Modrinth JAR and modpack file hashes; enforce streamed response-size
+  limits rather than trusting Content-Length alone.
+- Follow only a small number of HTTPS redirects and reject localhost/private-IP
+  redirect targets for catalogue and file downloads.
+- Validate archive paths, reject archive symlinks, and resolve destination
+  parents to prevent writes escaping a profile through pre-existing symlinks.
+- Never auto-execute a JAR received from a friend or a multiplayer invitation.
 - Never bypass catalogue API keys, CDN restrictions or project permissions.
