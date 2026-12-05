@@ -144,6 +144,34 @@ fn safe_relative_path(raw: &str) -> Result<PathBuf, String> {
     Ok(path.to_path_buf())
 }
 
+
+/// Resolves an archive destination only when its canonical parent stays inside
+/// the selected game directory. This also blocks writes through pre-existing
+/// symlinked directories inside the profile.
+fn confined_target_path(root: &Path, relative: &Path) -> Result<PathBuf, String> {
+    let canonical_root = root.canonicalize()
+        .map_err(|error| format!("Не удалось проверить каталог сборки: {error}"))?;
+    let lexical_target = canonical_root.join(relative);
+    let parent = lexical_target.parent()
+        .ok_or_else(|| "У файла модпака отсутствует родительский каталог.".to_owned())?;
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("Не удалось создать каталог модпака: {error}"))?;
+    let canonical_parent = parent.canonicalize()
+        .map_err(|error| format!("Не удалось проверить каталог назначения: {error}"))?;
+    if !canonical_parent.starts_with(&canonical_root) {
+        return Err("Путь модпака проходит через ссылку за пределы сборки.".to_owned());
+    }
+    let file_name = lexical_target.file_name()
+        .ok_or_else(|| "У файла модпака отсутствует имя.".to_owned())?;
+    let target = canonical_parent.join(file_name);
+    if std::fs::symlink_metadata(&target)
+        .is_ok_and(|metadata| metadata.file_type().is_symlink())
+    {
+        return Err("Модпак не может заменять символическую ссылку.".to_owned());
+    }
+    Ok(target)
+}
+
 fn public_https_url(raw: &str) -> Result<reqwest::Url, String> {
     let url = reqwest::Url::parse(raw)
         .map_err(|error| format!("Модпак содержит некорректный URL: {error}"))?;
@@ -309,14 +337,7 @@ fn write_overrides(archive: &mut zip::ZipArchive<Cursor<Vec<u8>>>, destination: 
         if total > MAX_TOTAL_FILES {
             return Err("Общий размер overrides превышает 2 GiB.".to_owned());
         }
-        let target = destination.join(relative);
-        if !target.starts_with(destination) {
-            return Err("Путь overrides выходит за пределы сборки.".to_owned());
-        }
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("Не удалось создать каталог overrides: {error}"))?;
-        }
+        let target = confined_target_path(destination, &relative)?;
         let mut data = Vec::with_capacity(size as usize);
         file.take(MAX_OVERRIDE_FILE + 1).read_to_end(&mut data)
             .map_err(|error| format!("Не удалось извлечь overrides: {error}"))?;
@@ -408,10 +429,7 @@ async fn install_index_files(
         verify_hashes(&bytes, &item["hashes"])
             .map_err(|error| format!("{raw_path}: {error}"))?;
 
-        let target = game_directory.join(&relative);
-        if !target.starts_with(game_directory) {
-            return Err(format!("Путь {raw_path} выходит за пределы сборки."));
-        }
+        let target = confined_target_path(game_directory, &relative)?;
         if target.exists() {
             return Err(format!("Файл {raw_path} уже существует; модпак не будет его перезаписывать."));
         }
@@ -439,6 +457,21 @@ mod tests {
         assert!(public_https_url("https://127.0.0.1/file").is_err());
         assert!(public_https_url("https://localhost/file").is_err());
         assert!(public_https_url("https://cdn.modrinth.com/file").is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_preexisting_symlink_escape_in_profile() {
+        use std::os::unix::fs::symlink;
+
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path().join("instance");
+        let outside = temporary.path().join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, root.join("escape")).unwrap();
+
+        assert!(confined_target_path(&root, Path::new("escape/payload.jar")).is_err());
     }
 
     #[test]
