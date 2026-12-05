@@ -9,6 +9,7 @@ mod instance_tools;
 mod mods;
 mod modpacks;
 mod store;
+mod social;
 mod skin_preview;
 mod discord;
 mod updates;
