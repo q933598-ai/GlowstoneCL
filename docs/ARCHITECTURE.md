@@ -154,6 +154,8 @@ workspace crates.
   signature and checksums before extracting or running them.
 - Verify Modrinth JAR and modpack file hashes; enforce streamed response-size
   limits rather than trusting Content-Length alone.
+- Verify third-party Java runtime archive checksums before extraction, enforce
+  archive entry/count/size limits, and reject paths escaping the runtime cache.
 - Follow only a small number of HTTPS redirects and reject localhost/private-IP
   redirect targets for catalogue and file downloads.
 - Validate archive paths, reject archive symlinks, and resolve destination
