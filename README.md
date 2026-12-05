@@ -28,6 +28,7 @@ The `test/glowstonecl` branch includes:
 - automatic download of the Mojang game files and Java version required by official Horizon, followed by resource preparation and launch through `--session-stdin`;
 - Microsoft browser sign-in through CrustCore using the official Minecraft Launcher public client by default (optional custom Client ID), followed by Xbox Live, XSTS and Minecraft Services, including ownership / Game Pass checks;
 - Microsoft refresh-token storage in the operating system credential store, with session refresh before launching a game;
+- **Glowstone Social** with independent Glowstone ID registration/login, Argon2id password hashing on the service, revocable bearer sessions kept in the desktop OS credential store, user search, friend requests, friend/block management, online/busy/invisible presence, privacy controls, heartbeat expiry, and short-lived friend-only world invitation records. Its Axum + SQLite server lives in `services/glowstone-social` and includes Docker Compose deployment; remote endpoints require HTTPS. The invitations are currently Social notifications only — the encrypted P2P world tunnel is not implemented yet;
 - offline profiles for Java offline-mode play and the separate Horizon Offline fork;
 - a skin wardrobe for offline and Microsoft profiles, with per-profile PNG collections, current-skin sync for Microsoft accounts, official Minecraft Services upload, a mouse-rotatable 3D player, compact 3D previews for the other saved skins, and decoded-pixel deduplication so PNG re-encoding does not create duplicate Microsoft skins. The selected skin preview rotates by dragging with the mouse; miniature 3D previews are shown for saved skins. Offline skins are applied directly by Horizon Offline. For ordinary Minecraft Java, GlowstoneCL uses the standalone [OfflineSkinInjector](https://github.com/NaivG/OfflineSkinInjector) Java agent: no Fabric/Forge skin mod is installed and no `mods/` folder entry is needed. Its upstream 0.1.2 JAR is downloaded on demand and checked against a pinned SHA-256 before launch. The injector works at runtime with supported authlib generations across Vanilla and mod-loader clients; the skin is client-side only;
 - a Prism-style build library with a compact create action, a separate create form, context-click creation, saved favourite profiles, and Java version filters for releases, snapshots, old beta and alpha/classic versions;
@@ -114,6 +115,7 @@ A custom Microsoft Application (client) ID is optional. GlowstoneCL uses CrustCo
 
 - `crates/glowstone-core` — shared game and loader domain types.
 - `crates/glowstone-desktop` — native Iced launcher, local storage, authentication and game backends.
+- `services/glowstone-social` — standalone Axum/SQLite API for Glowstone Social accounts, friends, presence and invites; deployment notes are in its README.
 - `clients/glowstone-core` — shared Java client core and platform-independent feature API (Java 8 bytecode baseline).
 - `clients/glowstone-fabric-1.21.1` — first Minecraft version/loader adapter, bridging Glowstone Core to Fabric on 1.21.1.
 - `docs/ARCHITECTURE.md` — runtime and security boundaries.
@@ -137,8 +139,8 @@ A custom Microsoft Application (client) ID is optional. GlowstoneCL uses CrustCo
 | Native Horizon mod builds, signed HMOD verification and WebAssembly HMOD support | Planned |
 | Horizon modpack conversion and modpack updates | Planned |
 | Automatic mod updates and detailed download queue/progress UI | Planned |
-| Glowstone Social: friend requests, presence and privacy controls | Planned |
-| Peer-to-peer multiplayer world invitations and encrypted transport | Planned |
+| Glowstone Social: Glowstone ID accounts, friends, requests, presence, privacy and short-lived invitations | Implemented (initial self-hosted service + desktop client) |
+| Encrypted P2P multiplayer world transport, NAT traversal and Minecraft loopback tunnel | Planned |
 | Download queue, detailed progress and logs UI | Planned |
 | Installers and distribution packages | Planned |
 
