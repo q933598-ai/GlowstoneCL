@@ -391,16 +391,18 @@ async fn search_users(
     Query(query): Query<SearchQuery>,
 ) -> ApiResult<Vec<PublicUser>> {
     let user_id = current_user_id(&state, &headers)?;
-    let term = query.q.trim();
-    if term.len() < 2 || term.len() > 32 {
-        return Err(ApiError::bad_request("Для поиска введи от 2 до 32 символов."));
+    let term = query.q.trim().to_ascii_lowercase();
+    if term.len() != 16
+        || !term.starts_with('g')
+        || !term[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(ApiError::bad_request("Введи полный 16-символьный код друга."));
     }
-    let pattern = format!("{}%", term.replace('%', "\\%").replace('_', "\\_"));
     let connection = db(&state)?;
     let mut statement = connection.prepare(
         "SELECT u.id, u.username, u.display_name
          FROM users u
-         WHERE u.id != ?1 AND u.username LIKE ?2 ESCAPE '\\'
+         WHERE u.id != ?1 AND u.username = ?2
            AND NOT EXISTS (
              SELECT 1 FROM blocks b
              WHERE (b.blocker_id = ?1 AND b.blocked_id = u.id)
@@ -408,7 +410,7 @@ async fn search_users(
            )
          ORDER BY u.username LIMIT 20"
     ).map_err(db_error)?;
-    let users = statement.query_map(params![user_id, pattern], |row| {
+    let users = statement.query_map(params![user_id, term], |row| {
         Ok(PublicUser { id: row.get(0)?, username: row.get(1)?, display_name: row.get(2)? })
     }).map_err(db_error)?
       .collect::<Result<Vec<_>, _>>().map_err(db_error)?;
