@@ -12,7 +12,6 @@ use glowstone_core::{ClientDistribution, GameInstance, GamePlatform, InstanceSta
 
 use crate::auth::{self, DeviceCodePrompt, PollResult};
 use crate::capes;
-use crate::curseforge;
 use crate::game::{self, LaunchOutcome};
 use crate::modpacks;
 use crate::horizon_mods;
@@ -56,7 +55,6 @@ pub enum Page {
 pub enum ModSource {
     Horizon,
     Modrinth,
-    CurseForge,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,13 +109,6 @@ pub enum Message {
     InstallModpack(String, String),
     ModpackInstallFinished(Result<GameInstance, String>),
     SelectModSource(ModSource),
-    SearchCurseForge,
-    CurseForgeModsSearched(String, Result<Vec<curseforge::CurseForgeProject>, String>),
-    InstallCurseForgeMod(u32, u32),
-    CurseForgeModInstallFinished(String, Result<Vec<curseforge::InstalledCurseForgeMod>, String>),
-    RemoveCurseForgeMod(String, u32, u32),
-    CurseForgeApiKeyChanged(String),
-    SaveCurseForgeApiKey,
     ModTargetSelected(String),
     OpenInstanceMods(String),
     OpenInstanceSettings(String),
@@ -240,7 +231,6 @@ pub enum Message {
     CheckDiscordDiagnostics,
     DiscordDiagnosticsLoaded(String),
     OpenDiscordDeveloperPortal,
-    OpenCurseForgeApiApplication,
     HoverButton,
     PollTray,
     RestoreFromTray,
@@ -284,11 +274,7 @@ pub struct App {
     installed_mods: Vec<mods::InstalledMod>,
     horizon_mod_results: Vec<horizon_mods::HorizonModProject>,
     horizon_installed_mods: Vec<horizon_mods::InstalledHorizonMod>,
-    curseforge_mod_results: Vec<curseforge::CurseForgeProject>,
-    curseforge_installed_mods: Vec<curseforge::InstalledCurseForgeMod>,
     mod_source: ModSource,
-    curseforge_api_key_input: String,
-    curseforge_api_key_configured: bool,
     mods_busy: bool,
     mods_busy_project: Option<String>,
     mods_error: Option<String>,
@@ -447,11 +433,7 @@ impl Default for App {
             installed_mods: Vec::new(),
             horizon_mod_results: Vec::new(),
             horizon_installed_mods: Vec::new(),
-            curseforge_mod_results: Vec::new(),
-            curseforge_installed_mods: Vec::new(),
             mod_source: ModSource::Modrinth,
-            curseforge_api_key_input: String::new(),
-            curseforge_api_key_configured: store::load_curseforge_api_key().is_ok(),
             mods_busy: false,
             mods_busy_project: None,
             mods_error: None,
@@ -546,8 +528,6 @@ fn start_catalog_search(app: &mut App, instance: GameInstance) -> iced::Task<Mes
             app.local_mod_files.clear();
             app.installed_mods_visible = 24;
             app.mod_source = ModSource::Modrinth;
-            app.curseforge_installed_mods = curseforge::installed(&target_id).unwrap_or_default();
-            app.curseforge_mod_results.clear();
             app.horizon_installed_mods.clear();
             app.installed_mods = mods::installed(&target_id).unwrap_or_default();
             let file_target = target_id.clone();
@@ -565,8 +545,6 @@ fn start_catalog_search(app: &mut App, instance: GameInstance) -> iced::Task<Mes
         }
         GamePlatform::Horizon | GamePlatform::HorizonOffline => {
             app.mod_source = ModSource::Horizon;
-            app.curseforge_installed_mods.clear();
-            app.curseforge_mod_results.clear();
             app.installed_mods.clear();
             app.horizon_installed_mods = horizon_mods::installed(&target_id).unwrap_or_default();
             iced::Task::perform(
@@ -575,49 +553,6 @@ fn start_catalog_search(app: &mut App, instance: GameInstance) -> iced::Task<Mes
             )
         }
     }
-}
-
-fn start_curseforge_search(app: &mut App) -> iced::Task<Message> {
-    let Some(target_id) = app.mod_target_instance.clone() else {
-        app.mods_error = Some("Сначала выбери Java-сборку с загрузчиком.".to_owned());
-        return iced::Task::none();
-    };
-    let Some(instance) = app.data.instances.iter()
-        .find(|item| item.id.0 == target_id && item.platform == GamePlatform::Java
-            && !matches!(item.loader, LoaderKind::Vanilla))
-        .cloned()
-    else {
-        app.mods_error = Some("CurseForge-моды можно устанавливать только в Java-сборки с загрузчиком.".to_owned());
-        return iced::Task::none();
-    };
-    let api_key = match store::load_curseforge_api_key() {
-        Ok(key) => key,
-        Err(error) => {
-            app.curseforge_mod_results.clear();
-            app.mods_busy = false;
-            app.mods_error = Some(error);
-            return iced::Task::none();
-        }
-    };
-    app.mods_busy = true;
-    app.mods_busy_project = None;
-    app.mods_error = None;
-    app.curseforge_mod_results.clear();
-    app.curseforge_installed_mods = curseforge::installed(&target_id).unwrap_or_default();
-    app.local_mod_files.clear();
-    app.installed_mods_visible = 24;
-    let file_target = target_id.clone();
-    let search_target = target_id.clone();
-    iced::Task::batch(vec![
-        iced::Task::perform(
-            mods::local_files_async(file_target.clone()),
-            move |result| Message::LocalModFilesLoaded(file_target, result),
-        ),
-        iced::Task::perform(
-            curseforge::search(instance, app.search.clone(), api_key),
-            move |result| Message::CurseForgeModsSearched(search_target, result),
-        ),
-    ])
 }
 
 fn discord_presence_task(
@@ -795,14 +730,12 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                         GamePlatform::Java => {
                             app.mod_source = ModSource::Modrinth;
                             app.installed_mods = mods::installed(&instance.id.0).unwrap_or_default();
-                            app.curseforge_installed_mods = curseforge::installed(&instance.id.0).unwrap_or_default();
                             app.horizon_installed_mods.clear();
                         }
                         GamePlatform::Horizon | GamePlatform::HorizonOffline => {
                             app.mod_source = ModSource::Horizon;
                             app.horizon_installed_mods = horizon_mods::installed(&instance.id.0).unwrap_or_default();
                             app.installed_mods.clear();
-                            app.curseforge_installed_mods.clear();
                         }
                     }
                 }
@@ -861,9 +794,6 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             }
         }
         Message::SearchMods => {
-            if app.mod_source == ModSource::CurseForge {
-                return start_curseforge_search(app);
-            }
             let Some(target_id) = app.mod_target_instance.clone() else {
                 app.mods_error = Some("Сначала выбери сборку с поддержкой модов.".to_owned());
                 return iced::Task::none();
@@ -884,108 +814,23 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 .and_then(|id| app.data.instances.iter().find(|item| item.id.0 == id))
                 .filter(|item| match source {
                     ModSource::Horizon => matches!(item.platform, GamePlatform::Horizon | GamePlatform::HorizonOffline),
-                    ModSource::Modrinth | ModSource::CurseForge => item.platform == GamePlatform::Java && !matches!(item.loader, LoaderKind::Vanilla),
+                    ModSource::Modrinth => item.platform == GamePlatform::Java && !matches!(item.loader, LoaderKind::Vanilla),
                 })
                 .cloned()
                 .or_else(|| app.data.instances.iter().find(|item| match source {
                     ModSource::Horizon => matches!(item.platform, GamePlatform::Horizon | GamePlatform::HorizonOffline),
-                    ModSource::Modrinth | ModSource::CurseForge => item.platform == GamePlatform::Java && !matches!(item.loader, LoaderKind::Vanilla),
+                    ModSource::Modrinth => item.platform == GamePlatform::Java && !matches!(item.loader, LoaderKind::Vanilla),
                 }).cloned());
             let Some(instance) = selected else {
                 app.mod_target_instance = None;
                 app.mods_error = Some(match source {
                     ModSource::Horizon => "Создай Horizon-сборку, чтобы просматривать HMOD.".to_owned(),
-                    ModSource::Modrinth | ModSource::CurseForge => "Создай Java-сборку с Fabric, Forge, NeoForge или Quilt.".to_owned(),
+                    ModSource::Modrinth => "Создай Java-сборку с Fabric, Forge, NeoForge или Quilt.".to_owned(),
                 });
                 return iced::Task::none();
             };
             app.mod_target_instance = Some(instance.id.0.clone());
-            if source == ModSource::CurseForge {
-                app.curseforge_installed_mods = curseforge::installed(&instance.id.0).unwrap_or_default();
-                return start_curseforge_search(app);
-            }
             return start_catalog_search(app, instance);
-        }
-        Message::SearchCurseForge => {
-            app.mod_source = ModSource::CurseForge;
-            return start_curseforge_search(app);
-        }
-        Message::CurseForgeModsSearched(target_id, result) => {
-            if app.mod_target_instance.as_deref() == Some(target_id.as_str()) {
-                app.mods_busy = false;
-                match result {
-                    Ok(results) => {
-                        app.curseforge_mod_results = results;
-                        app.mods_error = None;
-                    }
-                    Err(error) => {
-                        app.curseforge_mod_results.clear();
-                        app.mods_error = Some(error);
-                    }
-                }
-            }
-        }
-        Message::InstallCurseForgeMod(mod_id, file_id) => {
-            if app.mods_busy {
-                app.notice = Some("Дождись завершения текущей операции с модами.".to_owned());
-                return iced::Task::none();
-            }
-            let Some(target_id) = app.mod_target_instance.clone() else {
-                app.notice = Some("Сначала выбери Java-сборку.".to_owned());
-                return iced::Task::none();
-            };
-            let Some(instance) = app.data.instances.iter().find(|instance| instance.id.0 == target_id).cloned() else {
-                app.notice = Some("Выбранная сборка не найдена.".to_owned());
-                return iced::Task::none();
-            };
-            let api_key = match store::load_curseforge_api_key() {
-                Ok(key) => key,
-                Err(error) => {
-                    app.mods_error = Some(error);
-                    return iced::Task::none();
-                }
-            };
-            app.mods_busy = true;
-            app.mods_busy_project = Some(format!("{mod_id}:{file_id}"));
-            return iced::Task::perform(
-                curseforge::install(instance, mod_id, file_id, api_key),
-                move |result| Message::CurseForgeModInstallFinished(target_id, result),
-            );
-        }
-        Message::CurseForgeModInstallFinished(target_id, result) => {
-            if app.mod_target_instance.as_deref() == Some(target_id.as_str()) {
-                app.mods_busy = false;
-                app.mods_busy_project = None;
-                match result {
-                    Ok(installed) => {
-                        app.curseforge_installed_mods = installed;
-                        app.notice = Some("CurseForge-мод установлен и проверен по SHA-1.".to_owned());
-                    }
-                    Err(error) => app.notice = Some(error),
-                }
-            }
-        }
-        Message::RemoveCurseForgeMod(target_id, mod_id, file_id) => {
-            if app.mod_target_instance.as_deref() == Some(target_id.as_str()) {
-                match curseforge::remove(&target_id, mod_id, file_id) {
-                    Ok(installed) => {
-                        app.curseforge_installed_mods = installed;
-                        app.notice = Some("CurseForge-мод удалён.".to_owned());
-                    }
-                    Err(error) => app.notice = Some(error),
-                }
-            }
-        }
-        Message::CurseForgeApiKeyChanged(value) => app.curseforge_api_key_input = value,
-        Message::SaveCurseForgeApiKey => {
-            match store::store_curseforge_api_key(&app.curseforge_api_key_input) {
-                Ok(()) => {
-                    app.curseforge_api_key_input.clear();
-                    app.curseforge_api_key_configured = true;
-                    app.notice = Some("CurseForge API key сохранён в системном хранилище.".to_owned());
-                }
-                Err(error) => app.notice = Some(error),
-            }
         }
         Message::ModTargetSelected(target_id) => {
             let Some(instance) = app.data.instances.iter()
@@ -995,14 +840,6 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 app.mods_error = Some("Vanilla не поддерживает установку модов. Выбери Java-сборку с загрузчиком или Horizon.".to_owned());
                 return iced::Task::none();
             };
-            if app.mod_source == ModSource::CurseForge {
-                if instance.platform != GamePlatform::Java {
-                    app.mods_error = Some("CurseForge принимает Java-сборки с мод-загрузчиком.".to_owned());
-                    return iced::Task::none();
-                }
-                app.mod_target_instance = Some(instance.id.0.clone());
-                return start_curseforge_search(app);
-            }
             return start_catalog_search(app, instance);
         }
         Message::OpenInstanceSettings(instance_id) => {
@@ -1185,7 +1022,6 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             match mods::remove_file(&instance_id, &file_name) {
                 Ok(()) => {
                     app.installed_mods = mods::installed(&instance_id).unwrap_or_default();
-                    app.curseforge_installed_mods = curseforge::installed(&instance_id).unwrap_or_default();
                     app.notice = Some(format!("Мод {} удалён из сборки.", file_name));
                     return iced::Task::perform(
                         mods::local_files_async(instance_id.clone()),
@@ -1616,7 +1452,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                         app.tray_active = true;
                         tasks.push(iced::window::oldest().then(|window_id| {
                             match window_id {
-                                Some(window_id) => iced::window::minimize(window_id, true),
+                                Some(window_id) => iced::window::set_mode(window_id, iced::window::Mode::Hidden),
                                 None => iced::Task::none(),
                             }
                         }));
@@ -2659,7 +2495,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
         Message::RestoreFromTray => {
             return iced::window::oldest().then(|window_id| {
                 match window_id {
-                    Some(window_id) => iced::window::minimize(window_id, false),
+                    Some(window_id) => iced::window::set_mode(window_id, iced::window::Mode::Windowed).then(move |_| iced::window::gain_focus(window_id)),
                     None => iced::Task::none(),
                 }
             });
@@ -2674,12 +2510,6 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             app.notice = Some(match webbrowser::open("https://discord.com/developers/applications") {
                 Ok(()) => "Открываю Discord Developer Portal для управления общим приложением GlowstoneCL.".to_owned(),
                 Err(error) => format!("Не удалось открыть Discord Developer Portal: {error}"),
-            });
-        }
-        Message::OpenCurseForgeApiApplication => {
-            app.notice = Some(match webbrowser::open("https://forms.monday.com/forms/dce5ccb7afda9a1c21dab1a1aa1d84eb?r=use1") {
-                Ok(()) => "Открываю официальную форму заявки CurseForge API.".to_owned(),
-                Err(error) => format!("Не удалось открыть инструкцию CurseForge: {error}"),
             });
         }
         Message::Info(message) => app.notice = Some(message.to_owned()),
@@ -6088,42 +5918,6 @@ fn settings_page(app: &App) -> Element<'_, Message> {
         ),
         container(
             column![
-                row![
-                    column![
-                        text("CURSEFORGE API").size(9).color(ORANGE),
-                        text("Ключ API CurseForge").size(13).color(TEXT),
-                        text(if app.curseforge_api_key_configured {
-                            "Ключ сохранён в системном хранилище. Его значение не записывается в state.json."
-                        } else {
-                            "Для стороннего лаунчера API key нужно запросить у CurseForge через форму разработчика. После одобрения вставь ключ сюда; он сохранится только в системном хранилище."
-                        }).size(9).color(MUTED),
-                    ].spacing(5),
-                    Space::new().width(Length::Fill),
-                    if app.curseforge_api_key_configured {
-                        status_chip("СОХРАНЁН", CYAN_DARK, GREEN)
-                    } else {
-                        status_chip("НЕ НАСТРОЕН", PANEL_LIGHT, ORANGE)
-                    },
-                ].align_y(Alignment::Center),
-                row![
-                    text_input("CurseForge API key", &app.curseforge_api_key_input)
-                        .secure(true)
-                        .on_input(Message::CurseForgeApiKeyChanged)
-                        .padding(10)
-                        .size(10)
-                        .width(Length::Fill),
-                    primary_button("Сохранить", Message::SaveCurseForgeApiKey),
-                ].spacing(8),
-                row![
-                    quiet_button("Как получить API key", Message::OpenCurseForgeApiApplication),
-                ].spacing(8),
-            ].spacing(9)
-        )
-        .padding(15)
-        .width(Length::Fill)
-        .style(|_| glass_style(PANEL, EDGE)),
-        container(
-            column![
                 text("Данные сейчас").size(12).color(TEXT),
                 text(format!("{} сборок", app.data.instances.len())).size(10).color(MUTED),
                 text(format!("{} аккаунтов", app.data.accounts.len())).size(10).color(MUTED),
@@ -6200,14 +5994,12 @@ fn catalog_page(app: &App) -> Element<'_, Message> {
     let tabs = row![
         source_tab("Horizon", app.mod_source == ModSource::Horizon, Message::SelectModSource(ModSource::Horizon)),
         source_tab("Modrinth", app.mod_source == ModSource::Modrinth, Message::SelectModSource(ModSource::Modrinth)),
-        source_tab("CurseForge", app.mod_source == ModSource::CurseForge, Message::SelectModSource(ModSource::CurseForge)),
     ]
     .spacing(8);
 
     let content: Element<'_, Message> = match app.mod_source {
         ModSource::Horizon => horizon_catalog_page(app),
         ModSource::Modrinth => java_catalog_page(app),
-        ModSource::CurseForge => curseforge_catalog_page(app),
     };
     column![tabs, content]
         .spacing(12)
@@ -6232,182 +6024,6 @@ fn source_tab(label: &'static str, active: bool, message: Message) -> Element<'s
             style
         })
         .into()
-}
-
-fn curseforge_catalog_page(app: &App) -> Element<'_, Message> {
-    let selected = app.mod_target_instance.as_deref()
-        .and_then(|id| app.data.instances.iter().find(|item| item.id.0 == id));
-    let mut targets = row![text("СБОРКА").size(9).color(MUTED)].spacing(7).align_y(Alignment::Center);
-    let mut target_count = 0usize;
-    for instance in app.data.instances.iter().filter(|item| {
-        item.platform == GamePlatform::Java && !matches!(item.loader, LoaderKind::Vanilla)
-    }) {
-        target_count += 1;
-        let active = app.mod_target_instance.as_deref() == Some(instance.id.0.as_str());
-        let label = format!("{} · {} · {}", instance.name, instance.game_version, loader_label(instance.loader));
-        targets = targets.push(
-            button(text(label).size(9).color(if active { CYAN } else { TEXT }))
-                .on_press(Message::ModTargetSelected(instance.id.0.clone()))
-                .padding([8, 11])
-                .style(move |theme, status| {
-                    let mut style = button::secondary(theme, status);
-                    style.background = Some(if active { CYAN_DARK } else { PANEL_LIGHT }.into());
-                    style.text_color = if active { CYAN } else { TEXT };
-                    style.border = Border::default().rounded(9).width(1)
-                        .color(if active { EDGE_BRIGHT } else { EDGE });
-                    style
-                })
-        );
-    }
-    let current_profile = selected.map(|item| format!(
-        "{} · Minecraft {} · {}",
-        item.name, item.game_version, loader_label(item.loader)
-    )).unwrap_or_else(|| "Сборка не выбрана".to_owned());
-
-    let query = app.installed_mod_filter.trim().to_lowercase();
-    let filtered_files: Vec<_> = app.local_mod_files.iter()
-        .filter(|item| query.is_empty()
-            || item.title.to_lowercase().contains(&query)
-            || item.file_name.to_lowercase().contains(&query)
-            || item.version.to_lowercase().contains(&query))
-        .collect();
-    let visible_files: Vec<_> = filtered_files.iter()
-        .take(app.installed_mods_visible)
-        .copied()
-        .collect();
-    let mut installed = column![
-        text_input("Фильтр установленных модов…", &app.installed_mod_filter)
-            .on_input(Message::InstalledModsFilterChanged)
-            .padding(9).size(9),
-    ].spacing(7);
-    if filtered_files.is_empty() {
-        installed = installed.push(text("В папке mods пока нет подходящих JAR-файлов.").size(9).color(SUBTLE));
-    } else {
-        for item in visible_files {
-            installed = installed.push(
-                container(
-                    row![
-                        mod_icon_handle(app.mod_icon_handles.get(&item.file_name).cloned(), item.title.clone()),
-                        column![
-                            text(item.title.clone()).size(10).color(TEXT),
-                            text(format!("{} · {} · {}", item.version, item.file_name, format_file_size(item.size))).size(8).color(MUTED),
-                            text(if item.managed { "УПРАВЛЯЕТСЯ GLOWSTONECL" } else { "РУЧНОЙ / MODPACK" })
-                                .size(7).color(if item.managed { GREEN } else { SUBTLE }),
-                        ].spacing(3).width(Length::Fill),
-                        quiet_button("Удалить", Message::RemoveInstalledModFile(
-                            app.mod_target_instance.clone().unwrap_or_default(),
-                            item.file_name.clone(),
-                        )),
-                    ].align_y(Alignment::Center).spacing(8)
-                )
-                .padding(10)
-                .width(Length::Fill)
-                .style(|_| glass_style(PANEL_LIGHT, EDGE))
-            );
-        }
-        if filtered_files.len() > app.installed_mods_visible {
-            installed = installed.push(quiet_button("Показать ещё", Message::ShowMoreInstalledMods));
-        }
-    }
-
-    let mut results = column![].spacing(9);
-    for project in app.curseforge_mod_results.iter().take(18) {
-        let installed_now = app.curseforge_installed_mods.iter()
-            .any(|item| item.mod_id == project.mod_id && Some(item.file_id) == project.file_id);
-        let action: Element<'_, Message> = if installed_now {
-            status_chip("УСТАНОВЛЕН", CYAN_DARK, CYAN)
-        } else if let Some(file_id) = project.file_id {
-            primary_button("Установить", Message::InstallCurseForgeMod(project.mod_id, file_id))
-        } else {
-            status_chip("НЕТ ФАЙЛА ДЛЯ ЭТОЙ ВЕРСИИ", PANEL_LIGHT, MUTED)
-        };
-        results = results.push(
-            container(
-                row![
-                    mod_icon(None, project.name.clone()),
-                    column![
-                        text(project.name.clone()).size(12).color(TEXT),
-                        text(format!("{} загрузок · {}", format_downloads(project.downloads),
-                            project.version.clone().unwrap_or_else(|| "нет совместимого файла".to_owned())))
-                            .size(8).color(ORANGE),
-                        text(project.summary.clone()).size(9).color(MUTED),
-                    ].spacing(5).width(Length::Fill),
-                    action,
-                ].align_y(Alignment::Center).spacing(12)
-            )
-            .padding(13)
-            .width(Length::Fill)
-            .style(|_| glass_style(PANEL, EDGE))
-        );
-    }
-
-    let mut content = column![
-        section_header("CURSEFORGE · MODS", "Официальный API CurseForge · совместимость с выбранной версией и загрузчиком."),
-        container(
-            column![
-                row![
-                    text_input("Поиск CurseForge-модов…", &app.search)
-                        .on_input(Message::SearchChanged)
-                        .on_submit(Message::SearchCurseForge)
-                        .padding(10)
-                        .size(10)
-                        .width(Length::Fill),
-                    primary_button("Найти", Message::SearchCurseForge),
-                ].spacing(8),
-                targets,
-                text(format!("Целевая сборка: {current_profile}")).size(9).color(MUTED),
-                text(if app.curseforge_api_key_configured {
-                    "API key сохранён в системном хранилище. JAR загружается через Download URL API и проверяется по SHA-1."
-                } else {
-                    "Для поиска CurseForge нужен API key. Добавь его в Настройки — он не сохраняется в state.json."
-                }).size(8).color(SUBTLE),
-            ].spacing(9)
-        )
-        .padding(14)
-        .width(Length::Fill)
-        .style(|_| glass_style(PANEL, EDGE)),
-    ].spacing(12).width(Length::Fill);
-
-    if target_count == 0 {
-        content = content.push(text("Создай Java-сборку с Fabric, Forge, NeoForge или Quilt.").size(10).color(MUTED));
-    } else {
-        content = content.push(
-            column![
-                row![
-                    text("УСТАНОВЛЕННЫЕ МОДЫ ЭТОЙ СБОРКИ").size(9).color(ORANGE),
-                    Space::new().width(Length::Fill),
-                    text(format!("{}", app.local_mod_files.len())).size(9).color(MUTED),
-                ].align_y(Alignment::Center),
-                installed,
-            ].spacing(8)
-        );
-        content = content.push(
-            row![
-                text("РЕЗУЛЬТАТЫ CURSEFORGE").size(9).color(ORANGE),
-                Space::new().width(Length::Fill),
-                quiet_button("Обновить", Message::SearchCurseForge),
-            ].align_y(Alignment::Center)
-        );
-        if app.mods_busy {
-            content = content.push(text("Обращаюсь к CurseForge API…").size(9).color(MUTED));
-        }
-        if let Some(error) = &app.mods_error {
-            content = content.push(container(text(error.clone()).size(9).color(ORANGE))
-                .padding(11).width(Length::Fill)
-                .style(|_| glass_style(PANEL, EDGE)));
-        }
-        if app.curseforge_mod_results.is_empty() && !app.mods_busy && app.mods_error.is_none() {
-            content = content.push(text("Нет результатов. Уточни запрос или проверь API key.").size(9).color(MUTED));
-        }
-        content = content.push(results);
-    }
-
-    if let Some(notice) = &app.notice {
-        content = content.push(container(text(notice.clone()).size(9).color(TEXT))
-            .padding(10).width(Length::Fill)
-            .style(|_| glass_style(CYAN_DARK, EDGE_BRIGHT)));
-    }
-    content.into()
 }
 
 fn horizon_catalog_page(app: &App) -> Element<'_, Message> {
@@ -7375,7 +6991,7 @@ fn icon(
                 "fabric" => "M4 5h16v14H4z M8 5v14 M16 5v14 M4 10h16 M4 15h16",
                 "neoforge" => "M5 19V5l14 14V5",
                 "quilt" => "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z M7 7l10 10",
-                                "forge" | "curseforge" => "M12 2c3 4-2 6 1 9 2-2 4-3 4-6 4 5 5 10 1 14-4 4-11 3-13-2-2-4 0-9 4-12 0 4 1 5 3 6 1-3-1-5 0-9Z",
+                                "forge" => "M12 2c3 4-2 6 1 9 2-2 4-3 4-6 4 5 5 10 1 14-4 4-11 3-13-2-2-4 0-9 4-12 0 4 1 5 3 6 1-3-1-5 0-9Z",
                 "horizon" => "M3 18 8 6l4 8 4-8 5 12 M3 18h18",
                 "modrinth" => "M12 2 22 12 12 22 2 12 12 2Z M12 6 18 12 12 18 6 12 12 6Z",
                 _ => "M4 4h16v16H4z",
