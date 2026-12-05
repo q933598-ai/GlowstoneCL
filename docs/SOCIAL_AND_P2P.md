@@ -1,46 +1,38 @@
 # Glowstone Social and Peer-to-Peer Multiplayer
 
-Status: design specification. This document does not claim that the social service or P2P tunnel is implemented.
+Status: the first Glowstone Social account, friend, presence and invite API plus the desktop Social page are implemented. The encrypted P2P transport and Minecraft world tunnel are still planned.
 
-## Goals
+## Current Social implementation
 
-Glowstone Social should let people using GlowstoneCL find one another, become friends, see privacy-controlled activity, and invite a friend into a hosted Minecraft world. It must not depend on Microsoft account passwords or expose Microsoft refresh/access tokens to the social backend.
+The Rust service lives in `services/glowstone-social` and is a separate workspace member. It uses Axum and SQLite; it can run locally or through the included Docker Compose setup.
 
-## Identity and account model
+Implemented in this milestone:
 
-- Give every Glowstone account a stable, public, non-secret user ID (for example, `@player123`). Display names can change; user IDs cannot.
-- Link a verified Minecraft profile to a Glowstone account after the client completes the existing Microsoft/Xbox/Minecraft entitlement flow. The social service receives the verified profile UUID and minimal display metadata, not Microsoft tokens.
-- Issue a dedicated Glowstone session credential. Keep refresh/session secrets in the OS credential store and support device revocation.
-- Support account recovery, logout-all-devices, rate limits, and abuse reporting before public launch.
+- Independent Glowstone ID registration and password login. It does not depend on Microsoft login and does not receive Microsoft passwords or access/refresh tokens.
+- Password hashing with Argon2id and opaque, expiring bearer sessions. The database stores a SHA-256 hash of each session token; the desktop app stores the token itself in the operating system credential store.
+- Exact Glowstone ID lookup, friend requests, accept/reject, removal and block/unblock.
+- Online, busy and invisible states; activity and optional game/version/instance labels; friends-only or nobody visibility.
+- Short-lived presence heartbeats; stale presence expires automatically.
+- Five-minute friend-only invitation records, with accept, decline and revoke actions.
+- A desktop page with registration/login, account persistence, friends, requests, presence controls and invitations.
 
-## Presence and privacy
+The current client refreshes dashboard and presence while the launcher is open. The Social server can be self-hosted; the launcher accepts HTTP only for localhost/loopback development and requires HTTPS for remote endpoints.
 
-Presence is opt-in and should support:
-- Online, offline, busy and invisible states.
-- Current activity (Minecraft Java / Horizon / Horizon Offline), game version, and optionally the selected instance name.
-- Last seen time only when the user permits it.
-- Per-field visibility: everyone, friends, nobody.
-- A global invisible switch and per-friend block/mute controls.
+## Running the server
 
-Presence should use a short-lived heartbeat over an authenticated WebSocket. The server expires stale sessions automatically; it must not treat a disconnected client as online indefinitely. Do not expose local file paths, IP addresses, server addresses, world names, or mod lists by default.
+Read [services/glowstone-social/README.md](../services/glowstone-social/README.md). For Docker:
 
-## Friends API
+    cd services/glowstone-social
+    docker compose up -d --build
 
-Minimum server endpoints:
-- Register/login Glowstone account and refresh/revoke session.
-- Search by exact Glowstone ID or opted-in display-name search.
-- Send, accept, reject and cancel friend requests.
-- List/remove friends and block/unblock accounts.
-- Update privacy settings and user presence.
-- Create, expire, accept and revoke world invitations.
+The Compose file binds the service to host loopback on port 8080. Place Caddy/nginx or another TLS reverse proxy in front of it for remote access. No public Glowstone Social host is operated by this repository yet.
 
-Only accepted friends may see friends-only presence or receive friends-only invitations. Requests and invitations need server-side ownership checks and per-account/IP rate limits. Blocking must prevent new requests and invitations in both directions.
+## P2P world sessions — not implemented yet
 
-## P2P world sessions
-
-Candidate transport: Iroh over QUIC. Iroh provides encrypted peer connections, NAT traversal/hole-punching and relay fallback; the relay forwards encrypted traffic rather than decrypting application payloads. Validate platform support, license, operational cost and current API compatibility before pinning a version.
+Candidate transport: Iroh over QUIC. Iroh is a candidate for encrypted peer connections, NAT traversal/hole-punching and relay fallback, but no dependency is pinned and no client tunnel is active in this milestone.
 
 Proposed join flow:
+
 1. The host chooses a Java instance and a single-player world, then explicitly enables multiplayer hosting.
 2. GlowstoneCL starts Minecraft's integrated LAN server and obtains its local listener endpoint. The game process remains responsible for world state and gameplay.
 3. The host creates an ephemeral P2P endpoint and requests a short-lived, single-use invitation bound to one friend/account and one session.
@@ -48,28 +40,17 @@ Proposed join flow:
 5. The client-side tunnel forwards the guest's Minecraft TCP connection through the P2P stream to the host's local integrated-server port. The host must approve the connection before it is opened.
 6. Invitations expire quickly, are one-use, and can be revoked by the host. A host can disconnect any guest immediately.
 
-Do not expose a raw LAN port to the public internet. Do not run a public unauthenticated TCP proxy. The tunnel must bind to loopback only, validate the invitation/session, cap concurrent peers and bandwidth, and close when Minecraft exits.
+Do not expose a raw LAN port to the public internet or run a public unauthenticated TCP proxy. The tunnel must bind to loopback only, validate the invitation/session, cap concurrent peers and bandwidth, and close when Minecraft exits.
 
 ## Compatibility and mod safety
 
 Before joining, compare Minecraft version, loader, client distribution and a canonical manifest hash for the relevant mod/config set. Show mismatches clearly. Never silently install or execute a JAR received from a peer. If profile transfer is added later, require explicit consent, strict archive path/size limits, cryptographic hash validation, and a separate review step before launch. The host chooses whether to allow vanilla clients or require an exact modpack match.
 
-## Security checklist
+## Security and production readiness
 
-- TLS for the account API and authenticated WebSocket; short-lived access credentials and revocable refresh credentials.
-- No Microsoft token, password, client secret, or long-lived private key in logs, command-line arguments, crash reports or social presence payloads.
-- Device-bound or account-bound peer identity keys stored using the OS credential store where available.
-- Single-use invitations, expiry, replay protection, authenticated peer identity, host approval and block-list checks.
-- Strict payload limits, timeouts, rate limiting, connection quotas and graceful cancellation.
-- No automatic execution of downloaded content; hash verification is necessary but does not prove a mod is safe.
-- Minimal retention of connection metadata, no public IP display, and clear privacy settings.
-- Security review and abuse-response process before opening the service to all users.
-
-## Delivery order
-
-1. Glowstone accounts and secure session lifecycle.
-2. Friend search, requests, lists, blocks and privacy settings.
-3. Online heartbeat and activity cards.
-4. Invitation service and friend notifications.
-5. Iroh peer connection and a loopback-only Minecraft TCP tunnel.
-6. Compatibility checks, host controls, abuse limits and cross-platform tests.
+- Always use TLS for remote API traffic; the service's Docker port is exposed only on host loopback by default.
+- Never send Microsoft credentials or tokens to Glowstone Social.
+- Passwords are hashed; bearer session tokens are only stored as hashes on the server and are revocable by logout.
+- Friend and invite endpoints validate the authenticated owner; blocks remove existing relationships and requests.
+- Presence is friends-only or hidden, never exposes IP addresses, world names or mod lists.
+- This is an MVP, not yet ready for unrestricted public registration. Add deployment-level rate limiting, registration abuse protection, recovery and moderation/report flows, backups/restore tests and an independent security review before a public launch.
