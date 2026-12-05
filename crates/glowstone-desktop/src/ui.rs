@@ -16,6 +16,7 @@ use crate::game::{self, LaunchOutcome};
 use crate::modpacks;
 use crate::horizon_mods;
 use crate::mods;
+use crate::social;
 use crate::store::{self, AccountKind, AccountProfile, PersistedState};
 use crate::updates::{self, UpdateEntry};
 
