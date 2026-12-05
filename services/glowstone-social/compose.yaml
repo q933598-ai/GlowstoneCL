@@ -1,0 +1,16 @@
+services:
+  glowstone-social:
+    build: .
+    container_name: glowstone-social
+    restart: unless-stopped
+    environment:
+      GLOWSTONE_SOCIAL_BIND: 0.0.0.0:8080
+      GLOWSTONE_SOCIAL_DB: /var/lib/glowstone-social/social.sqlite3
+      RUST_LOG: info
+    volumes:
+      - glowstone-social-data:/var/lib/glowstone-social
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  glowstone-social-data:
