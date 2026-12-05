@@ -3857,7 +3857,7 @@ fn social_page(app: &App) -> Element<'_, Message> {
     for request in &app.social_requests {
         let incoming = request.incoming;
         let other = if incoming { &request.from } else { &request.to };
-        let name = format!("{} · @{}", other.display_name, other.username);
+        let name = other.display_name.clone();
         let row_content = if incoming {
             row![
                 column![
@@ -3956,7 +3956,7 @@ fn social_page(app: &App) -> Element<'_, Message> {
         invites = invites.push(container(
             row![
                 column![
-                    text(format!("{direction}: {} · @{}", other.display_name, other.username)).size(9).color(TEXT),
+                    text(format!("{direction}: {}", other.display_name)).size(9).color(TEXT),
                     text(format!("{} · Minecraft {}", invite.instance_label, invite.game_version)).size(8).color(MUTED),
                     text(invite_state).size(8).color(CYAN),
                 ].spacing(3),
