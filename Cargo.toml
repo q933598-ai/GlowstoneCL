@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/glowstone-core", "crates/glowstone-desktop"]
+members = ["crates/glowstone-core", "crates/glowstone-desktop", "services/glowstone-social"]
 resolver = "2"
 
 [workspace.package]
