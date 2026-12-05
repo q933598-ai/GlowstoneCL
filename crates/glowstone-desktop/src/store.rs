@@ -27,8 +27,18 @@ impl AccountKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum JavaRuntimeSource {
-    /// Download the runtime selected by Mojang version metadata through CrustCore.
+    /// Use the runtime selected by Mojang metadata through CrustCore (with its Zulu fallback).
     Mojang,
+    /// Eclipse Temurin, published by the Adoptium project.
+    Temurin,
+    /// Azul Zulu.
+    Zulu,
+    /// Amazon Corretto.
+    Corretto,
+    /// BellSoft Liberica.
+    Liberica,
+    /// Microsoft Build of OpenJDK.
+    Microsoft,
     /// Use a Java executable selected by the user.
     Custom,
 }
@@ -42,7 +52,12 @@ impl Default for JavaRuntimeSource {
 impl JavaRuntimeSource {
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Mojang => "Официальный runtime Mojang",
+            Self::Mojang => "Mojang + Azul fallback",
+            Self::Temurin => "Eclipse Temurin (Adoptium)",
+            Self::Zulu => "Azul Zulu",
+            Self::Corretto => "Amazon Corretto",
+            Self::Liberica => "BellSoft Liberica",
+            Self::Microsoft => "Microsoft OpenJDK",
             Self::Custom => "Пользовательская Java",
         }
     }
