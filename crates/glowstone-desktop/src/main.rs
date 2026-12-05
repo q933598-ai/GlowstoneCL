@@ -2,7 +2,6 @@
 
 mod auth;
 mod capes;
-mod curseforge;
 mod game;
 mod horizon_mods;
 mod instance_tools;
