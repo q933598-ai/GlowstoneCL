@@ -1661,7 +1661,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             if let Some(client) = app.social_client.clone() {
                 let status = app.social_status.clone();
                 let visibility = app.social_visibility.clone();
-                let activity = match instance.platform {
+                let activity = match &instance.platform {
                     GamePlatform::Java => "Minecraft Java",
                     GamePlatform::Horizon => "Minecraft Horizon",
                     GamePlatform::HorizonOffline => "Horizon Offline",
