@@ -13,7 +13,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Draws an individual, camera-facing UI billboard above every saved waypoint. */
+/** Draws a persistent world beacon, ground marker and camera-facing name/distance label for each waypoint. */
 public final class WaypointFeature extends ClientModule {
     private final Setting<Boolean> showDistance = new Setting<Boolean>(
         "show_distance", "Show distance",
@@ -57,6 +57,8 @@ public final class WaypointFeature extends ClientModule {
 
             refreshWorldRenderCache(minecraft, context.world().dimension().location().toString());
             for (RenderWaypoint waypoint : worldRenderCache) {
+                // The colored ground marker remains visible even when the vertical beam is disabled.
+                WorldLabelRenderer.drawWaypointMarker(context, waypoint.position, waypoint.color);
                 if (showBeam.value()) {
                     WorldLabelRenderer.drawWaypointBeam(context, waypoint.position, waypoint.color);
                 }
@@ -99,11 +101,11 @@ public final class WaypointFeature extends ClientModule {
             double distance = Math.sqrt(distanceSquared);
             String distanceText = includeDistance ? Math.round(distance) + "m" : "";
             Vec3 center = new Vec3(waypoint.x() + 0.5, waypoint.y(), waypoint.z() + 0.5);
-            // Billboard size grows gently with distance so distant points remain legible.
-            float labelScale = (float) Math.min(0.085, 0.018 + distance * 0.000016);
+            // Scale with distance to keep the floating label readable at both near and far ranges.
+            float labelScale = (float) Math.min(0.095, 0.020 + distance * 0.000018);
             worldRenderCache.add(new RenderWaypoint(
                 center,
-                center.add(0.0, 2.7, 0.0),
+                center.add(0.0, 3.1, 0.0),
                 waypoint.name(),
                 distanceText,
                 waypoint.color(),
