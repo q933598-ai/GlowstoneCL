@@ -2926,7 +2926,10 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 Err(error) => app.notice = Some(error),
             }
             if let Some(client) = app.social_client.clone() {
-                return iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded);
+                return iced::Task::perform(
+                    async move { client.dashboard().await },
+                    Message::SocialDashboardLoaded,
+                );
             }
         }
         Message::SocialRunInviteAction(action) => {
