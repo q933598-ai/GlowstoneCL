@@ -915,6 +915,35 @@ async fn launch_java(
     let instance_settings = store::load_instance_settings(&instance.id.0)?;
     instance_settings.validate()?;
     let instance_environment = instance_settings.environment_entries()?;
+    let app_settings = store::load().settings;
+
+    // A profile-level executable always wins. Otherwise use the global runtime
+    // provider selected in Settings. Mojang remains CrustCore-managed; alternative
+    // vendors are downloaded and verified into GlowstoneCL's shared runtime cache.
+    let java_path = if !instance_settings.java_path.trim().is_empty() {
+        Some(PathBuf::from(instance_settings.java_path.trim()))
+    } else {
+        match app_settings.java_runtime_source {
+            store::JavaRuntimeSource::Mojang => None,
+            store::JavaRuntimeSource::Custom => {
+                let path = app_settings.java_default_path.trim();
+                if path.is_empty() {
+                    return Err("Выбрана пользовательская Java, но глобальный путь к java не указан.".to_owned());
+                }
+                Some(PathBuf::from(path))
+            }
+            source => Some(
+                crate::java_runtime::ensure_runtime(
+                    source,
+                    &instance.game_version,
+                    &data_root,
+                    &log,
+                )
+                .await?,
+            ),
+        }
+    };
+
     let mut skin_notice = None;
     let mut options = JavaLaunchOptions::new(data_root.clone(), version);
 
@@ -949,11 +978,7 @@ async fn launch_java(
     options.download_concurrency = 10;
     options.memory.min = instance_settings.memory_min.trim().to_owned();
     options.memory.max = instance_settings.memory_max.trim().to_owned();
-    options.java.path = if instance_settings.java_path.trim().is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(instance_settings.java_path.trim()))
-    };
+    options.java.path = java_path;
     options.jvm_args.extend(instance_settings.jvm_argument_list()?);
     if let Some(directory) = cape_directory {
         options.jvm_args.push(format!("-Dglowstone.cape.dir={}", directory.display()));
