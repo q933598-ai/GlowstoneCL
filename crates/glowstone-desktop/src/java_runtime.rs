@@ -576,7 +576,11 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn safe_archive_path(raw: &str) -> Result<PathBuf, String> {
-    if raw.is_empty() || raw.contains('\\') || raw.contains('\0') {
+    if raw.is_empty()
+        || raw.contains('\\')
+        || raw.contains('\0')
+        || raw.as_bytes().get(1) == Some(&b':')
+    {
         return Err("Архив Java содержит небезопасный путь.".to_owned());
     }
     let path = Path::new(raw);
@@ -600,7 +604,11 @@ fn safe_archive_path(raw: &str) -> Result<PathBuf, String> {
 }
 
 fn safe_symlink_target(link_path: &Path, raw_target: &str) -> Result<PathBuf, String> {
-    if raw_target.is_empty() || raw_target.contains('\\') || raw_target.contains('\0') {
+    if raw_target.is_empty()
+        || raw_target.contains('\\')
+        || raw_target.contains('\0')
+        || raw_target.as_bytes().get(1) == Some(&b':')
+    {
         return Err("Архив Java содержит небезопасную символическую ссылку.".to_owned());
     }
     let target = Path::new(raw_target);
@@ -749,7 +757,14 @@ fn write_archive_file<R: Read>(
 }
 
 fn create_archive_directory(root: &Path, relative: &Path) -> Result<(), String> {
-    let target = root.join(relative);
+    // Confine the parent before creating the final component; create_dir_all()
+    // on an untrusted path could otherwise follow a pre-existing directory symlink.
+    let target = confined_target(root, relative)?;
+    if fs::symlink_metadata(&target)
+        .is_ok_and(|metadata| metadata.file_type().is_symlink())
+    {
+        return Err("Архив Java не может создавать каталоги через символические ссылки.".to_owned());
+    }
     fs::create_dir_all(&target)
         .map_err(|error| format!("Не удалось создать папку Java runtime: {error}"))?;
 
@@ -761,11 +776,6 @@ fn create_archive_directory(root: &Path, relative: &Path) -> Result<(), String> 
         .map_err(|error| format!("Не удалось проверить папку Java runtime: {error}"))?;
     if !canonical_target.starts_with(&canonical_root) {
         return Err("Архив Java создаёт каталог за пределами runtime.".to_owned());
-    }
-    if fs::symlink_metadata(&target)
-        .is_ok_and(|metadata| metadata.file_type().is_symlink())
-    {
-        return Err("Архив Java не может создавать каталоги через символические ссылки.".to_owned());
     }
     Ok(())
 }
