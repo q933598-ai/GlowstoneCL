@@ -690,7 +690,7 @@ fn create_internal_symlink(
     relative: &Path,
     raw_target: &str,
 ) -> Result<(), String> {
-    let normalized = safe_symlink_target(relative, raw_target)?;
+    let _normalized = safe_symlink_target(relative, raw_target)?;
     let link_path = confined_target(root, relative)?;
     if link_path.exists() || fs::symlink_metadata(&link_path).is_ok() {
         return Err("Архив Java содержит повторяющийся путь.".to_owned());
@@ -981,7 +981,7 @@ fn cached_java_executable(
     let marker_path = install_dir.join(".glowstone-java.json");
     let marker: Value = serde_json::from_slice(&fs::read(marker_path).ok()?).ok()?;
 
-    if marker["distribution"].as_str() != provider_id(source).ok()?
+    if marker["distribution"].as_str() != Some(provider_id(source).ok()?)
         || marker["major_version"].as_u64() != Some(major)
     {
         return None;
