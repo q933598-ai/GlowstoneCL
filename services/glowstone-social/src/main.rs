@@ -150,14 +150,6 @@ struct FriendView {
     presence: Option<PresenceView>,
 }
 
-#[derive(Debug, Serialize)]
-struct SocialOverview {
-    me: PublicUser,
-    friends: Vec<FriendView>,
-    requests: Vec<FriendRequestView>,
-    incoming_invites: Vec<InviteView>,
-    outgoing_invites: Vec<InviteView>,
-}
 
 #[derive(Debug, Deserialize)]
 struct InviteRequest {
