@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use crate::store::{self, AccountProfile};
 use url::Url;
+use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct SocialClient {
@@ -109,6 +111,25 @@ struct InviteBody<'a> {
 }
 
 impl SocialClient {
+    /// Connects the currently selected Minecraft profile without presenting a separate
+    /// Social registration/login flow. A random service credential is created once and
+    /// kept in the OS credential store, scoped to this launcher profile and server.
+    pub async fn connect_profile(
+        server_url: &str,
+        profile: &AccountProfile,
+    ) -> Result<(Self, SocialUser), String> {
+        let server = normalize_server_url(server_url)?;
+        if let Some((username, password)) = store::load_social_credentials(&server, &profile.id)? {
+            return Self::login(&server, &username, &password).await;
+        }
+
+        let username = format!("g{}", &Uuid::new_v4().simple().to_string()[..15]);
+        let password = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        let (client, user) = Self::register(&server, &username, &profile.name, &password).await?;
+        store::store_social_credentials(&server, &profile.id, &username, &password)?;
+        Ok((client, user))
+    }
+
     pub fn new(server_url: &str, token: Option<String>) -> Result<Self, String> {
         let normalized = normalize_server_url(server_url)?;
         let http = reqwest::Client::builder()
