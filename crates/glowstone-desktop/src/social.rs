@@ -1,7 +1,11 @@
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use crate::store::{self, AccountProfile};
+use ring::{
+    rand::SystemRandom,
+    signature::{Ed25519KeyPair, KeyPair},
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use url::Url;
-use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct SocialClient {
@@ -83,10 +87,22 @@ struct ErrorResponse {
 }
 
 #[derive(Debug, Serialize)]
-struct Credentials<'a> {
-    username: &'a str,
-    password: &'a str,
-    display_name: Option<&'a str>,
+struct ChallengeRequest<'a> {
+    public_key: &'a str,
+}
+
+#[derive(Debug, Deserialize)]
+struct ChallengeResponse {
+    challenge: String,
+    expires_at: i64,
+}
+
+#[derive(Debug, Serialize)]
+struct IdentityRequest<'a> {
+    public_key: &'a str,
+    challenge: &'a str,
+    signature: &'a str,
+    display_name: &'a str,
 }
 
 #[derive(Debug, Serialize)]
@@ -111,23 +127,54 @@ struct InviteBody<'a> {
 }
 
 impl SocialClient {
-    /// Connects the currently selected Minecraft profile without presenting a separate
-    /// Social registration/login flow. A random service credential is created once and
-    /// kept in the OS credential store, scoped to this launcher profile and server.
+    /// Authenticates the selected Minecraft profile with an automatically-created
+    /// Ed25519 key. The private key stays in the operating-system credential store;
+    /// only the public key and a one-time challenge signature reach the Social service.
     pub async fn connect_profile(
         server_url: &str,
         profile: &AccountProfile,
     ) -> Result<(Self, SocialUser), String> {
         let server = normalize_server_url(server_url)?;
-        if let Some((username, password)) = store::load_social_credentials(&server, &profile.id)? {
-            return Self::login(&server, &username, &password).await;
+        let private_key = match store::load_social_identity_key(&server, &profile.id)? {
+            Some(value) => value,
+            None => {
+                let document = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
+                    .map_err(|_| "Не удалось создать ключ Social-профиля.".to_owned())?;
+                let encoded = BASE64.encode(document.as_ref());
+                store::store_social_identity_key(&server, &profile.id, &encoded)?;
+                encoded
+            }
+        };
+        let private_key = BASE64.decode(private_key)
+            .map_err(|_| "Сохранённый ключ Social-профиля повреждён.".to_owned())?;
+        let key_pair = Ed25519KeyPair::from_pkcs8(&private_key)
+            .map_err(|_| "Сохранённый ключ Social-профиля недействителен.".to_owned())?;
+        let public_key = BASE64.encode(key_pair.public_key().as_ref());
+
+        let mut client = Self::new(&server, None)?;
+        let challenge: ChallengeResponse = client.post(
+            "v1/auth/challenge",
+            &ChallengeRequest { public_key: &public_key },
+        ).await?;
+        if challenge.expires_at <= unix_time() {
+            return Err("Сервер выдал уже истёкший запрос авторизации.".to_owned());
         }
 
-        let username = format!("g{}", &Uuid::new_v4().simple().to_string()[..15]);
-        let password = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-        let (client, user) = Self::register(&server, &username, &profile.name, &password).await?;
-        store::store_social_credentials(&server, &profile.id, &username, &password)?;
-        Ok((client, user))
+        let signature = BASE64.encode(key_pair.sign(challenge.challenge.as_bytes()).as_ref());
+        let response: AuthResponse = client.post(
+            "v1/auth/identify",
+            &IdentityRequest {
+                public_key: &public_key,
+                challenge: &challenge.challenge,
+                signature: &signature,
+                display_name: &profile.name,
+            },
+        ).await?;
+        if response.expires_at <= unix_time() {
+            return Err("Сервер выдал уже истёкшую Social-сессию.".to_owned());
+        }
+        client.token = Some(response.access_token);
+        Ok((client, response.user))
     }
 
     pub fn new(server_url: &str, token: Option<String>) -> Result<Self, String> {
@@ -148,10 +195,6 @@ impl SocialClient {
 
     pub fn server_url(&self) -> &str {
         &self.base_url
-    }
-
-    pub fn session_token(&self) -> Option<&str> {
-        self.token.as_deref()
     }
 
     fn endpoint(&self, path: &str) -> Result<Url, String> {
@@ -221,50 +264,6 @@ impl SocialClient {
 
     async fn delete(&self, path: &str) -> Result<(), String> {
         self.decode_empty(self.request(reqwest::Method::DELETE, path)?).await
-    }
-
-    async fn authenticate(
-        server_url: &str,
-        path: &str,
-        username: &str,
-        password: &str,
-        display_name: Option<&str>,
-    ) -> Result<(Self, SocialUser), String> {
-        let mut client = Self::new(server_url, None)?;
-        let body = Credentials { username, password, display_name };
-        let response: AuthResponse = client.post(path, &body).await?;
-        if response.expires_at <= unix_time() {
-            return Err("Сервер выдал уже истёкшую Glowstone Social сессию.".to_owned());
-        }
-        client.token = Some(response.access_token);
-        Ok((client, response.user))
-    }
-
-    pub async fn register(
-        server_url: &str,
-        username: &str,
-        display_name: &str,
-        password: &str,
-    ) -> Result<(Self, SocialUser), String> {
-        Self::authenticate(server_url, "v1/auth/register", username, password, Some(display_name)).await
-    }
-
-    pub async fn login(
-        server_url: &str,
-        username: &str,
-        password: &str,
-    ) -> Result<(Self, SocialUser), String> {
-        Self::authenticate(server_url, "v1/auth/login", username, password, None).await
-    }
-
-    pub async fn restore(server_url: &str, token: String) -> Result<(Self, SocialUser), String> {
-        let client = Self::new(server_url, Some(token))?;
-        let user = client.get("v1/me").await?;
-        Ok((client, user))
-    }
-
-    pub async fn logout(&self) -> Result<(), String> {
-        self.post_no_body("v1/auth/logout").await
     }
 
     pub async fn dashboard(&self) -> Result<SocialDashboard, String> {
