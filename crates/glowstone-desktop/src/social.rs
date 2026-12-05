@@ -129,6 +129,10 @@ impl SocialClient {
         &self.base_url
     }
 
+    pub fn session_token(&self) -> Option<&str> {
+        self.token.as_deref()
+    }
+
     fn endpoint(&self, path: &str) -> Result<Url, String> {
         Url::parse(&self.base_url)
             .and_then(|base| base.join(path.trim_start_matches('/')))
