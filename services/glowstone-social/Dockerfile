@@ -1,6 +1,7 @@
 FROM rust:1.88-bookworm AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.toml
+COPY crates crates
 COPY services/glowstone-social services/glowstone-social
 RUN cargo build --release -p glowstone-social
 
