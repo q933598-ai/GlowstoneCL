@@ -1,6 +1,8 @@
 services:
   glowstone-social:
-    build: .
+    build:
+      context: ../..
+      dockerfile: services/glowstone-social/Dockerfile
     container_name: glowstone-social
     restart: unless-stopped
     environment:
