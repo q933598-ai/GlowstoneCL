@@ -429,6 +429,10 @@ async fn install_index_files(
 }
 
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
     #[test]
     fn rejects_local_and_non_https_download_urls() {
         assert!(public_https_url("http://cdn.modrinth.com/file").is_err());
@@ -436,10 +440,6 @@ async fn install_index_files(
         assert!(public_https_url("https://localhost/file").is_err());
         assert!(public_https_url("https://cdn.modrinth.com/file").is_ok());
     }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     #[test]
     fn rejects_path_traversal_and_absolute_pack_paths() {
