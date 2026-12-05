@@ -1663,7 +1663,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             let launch_log = app.launch_log.clone();
             let game_name = instance.name.clone();
             let launch_message_id = id.clone();
-            let social_activity = match &instance.platform {
+            let social_activity = match instance.platform.clone() {
                 GamePlatform::Java => "Minecraft Java",
                 GamePlatform::Horizon => "Minecraft Horizon",
                 GamePlatform::HorizonOffline => "Horizon Offline",
