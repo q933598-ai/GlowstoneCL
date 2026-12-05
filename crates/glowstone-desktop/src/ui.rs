@@ -672,6 +672,16 @@ pub fn initial_task(app: &App) -> iced::Task<Message> {
     let mut tasks = vec![
         iced::Task::perform(updates::fetch_recent_changes(), Message::UpdatesLoaded),
     ];
+    let server = app.data.settings.social_server_url.clone();
+    let username = app.data.settings.social_username.clone();
+    if !server.is_empty() && !username.is_empty() {
+        if let Ok(token) = store::load_social_token(&server, &username) {
+            tasks.push(iced::Task::perform(
+                async move { social::SocialClient::restore(&server, token).await },
+                Message::SocialAuthFinished,
+            ));
+        }
+    }
     if app.data.settings.discord_rpc_enabled && !crate::discord::application_id().is_empty() {
         tasks.push(discord_rpc_task(true));
     }
