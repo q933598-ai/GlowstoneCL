@@ -24,6 +24,30 @@ impl AccountKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JavaRuntimeSource {
+    /// Download the runtime selected by Mojang version metadata through CrustCore.
+    Mojang,
+    /// Use a Java executable selected by the user.
+    Custom,
+}
+
+impl Default for JavaRuntimeSource {
+    fn default() -> Self {
+        Self::Mojang
+    }
+}
+
+impl JavaRuntimeSource {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Mojang => "Официальный runtime Mojang",
+            Self::Custom => "Пользовательская Java",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountProfile {
     pub id: String,
@@ -82,6 +106,15 @@ pub struct AppSettings {
     pub animations_enabled: bool,
     pub hover_sounds_enabled: bool,
     pub minimize_to_tray_on_launch: bool,
+    /// Runtime provider used for newly-created Java instances.
+    pub java_runtime_source: JavaRuntimeSource,
+    /// Optional Java executable used when java_runtime_source is Custom.
+    pub java_default_path: String,
+    /// Empty values preserve automatic per-loader memory defaults.
+    pub java_default_memory_min: String,
+    pub java_default_memory_max: String,
+    /// Default JVM arguments copied into newly-created Java instances.
+    pub java_default_jvm_args: String,
 }
 
 impl Default for AppSettings {
@@ -99,6 +132,11 @@ impl Default for AppSettings {
             animations_enabled: true,
             hover_sounds_enabled: false,
             minimize_to_tray_on_launch: false,
+            java_runtime_source: JavaRuntimeSource::Mojang,
+            java_default_path: String::new(),
+            java_default_memory_min: String::new(),
+            java_default_memory_max: String::new(),
+            java_default_jvm_args: String::new(),
         }
     }
 }
