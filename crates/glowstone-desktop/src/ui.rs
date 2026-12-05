@@ -1851,7 +1851,9 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             if !social_server.is_empty() {
                 store::remove_social_identity_key(&social_server, &id);
             }
-            if app.social_profile_id.as_deref() == Some(id.as_str()) {
+            if app.social_profile_id.as_deref() == Some(id.as_str())
+                || app.data.settings.selected_account_id.as_deref() == Some(id.as_str())
+            {
                 app.social_busy = false;
                 app.social_client = None;
                 app.social_user = None;
