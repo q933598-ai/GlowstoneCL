@@ -813,7 +813,6 @@ fn initialize_database(path: &Path) -> Result<Connection, Box<dyn std::error::Er
 
 fn app() -> Router<AppState> {
     Router::new()
-        .layer(DefaultBodyLimit::max(32 * 1024))
         .route("/health", get(health))
         .route("/v1/auth/register", post(register))
         .route("/v1/auth/login", post(login))
@@ -832,6 +831,7 @@ fn app() -> Router<AppState> {
         .route("/v1/invites/{id}/accept", post(accept_invite))
         .route("/v1/invites/{id}/decline", post(decline_invite))
         .route("/v1/invites/{id}", delete(revoke_invite))
+        .layer(DefaultBodyLimit::max(32 * 1024))
 }
 
 #[tokio::main]
