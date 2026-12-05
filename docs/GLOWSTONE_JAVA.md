@@ -66,8 +66,7 @@ Each Java profile has two independent choices:
 - **Third-party mod loader**: Vanilla, Fabric, Forge, NeoForge or Quilt.
 
 Glowstone's own modules belong to the client distribution; third-party JAR mods use
-the selected loader and the same profile-local `mods/` directory. Modrinth and
-CurseForge continue to filter by the Minecraft version and selected mod loader.
+the selected loader and the same profile-local `mods/` directory. The Modrinth catalogue filters by the Minecraft version and selected mod loader.
 
 ## Automatic installation and integrity checks
 
