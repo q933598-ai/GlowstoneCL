@@ -104,6 +104,7 @@ pub enum Message {
     Navigate(Page),
     SocialServerChanged(String),
     SocialConnect,
+    CopySocialCode,
     SocialSearchChanged(String),
     SocialAuthFinished(Result<(String, social::SocialClient, social::SocialUser), String>),
     SocialDashboardLoaded(Result<social::SocialDashboard, String>),
@@ -2781,6 +2782,11 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             return social_connect_task(app);
         }
         Message::SocialSearchChanged(value) => app.social_search_query = value,
+        Message::CopySocialCode => {
+            if let Some(user) = app.social_user.as_ref() {
+                return iced::clipboard::write::<Message>(user.username.clone());
+            }
+        }
         Message::SocialAuthFinished(result) => {
             match result {
                 Ok((profile_id, client, user)) => {
@@ -2813,12 +2819,12 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
         }
         Message::SocialSearch => {
             let Some(client) = app.social_client.clone() else {
-                app.notice = Some("Сначала войди в Glowstone Social.".to_owned());
+                app.notice = Some("Сначала подключи выбранный Minecraft-профиль.".to_owned());
                 return iced::Task::none();
             };
             let query = app.social_search_query.trim().to_owned();
             if query.len() < 2 {
-                app.notice = Some("Для поиска введи минимум 2 символа Glowstone ID.".to_owned());
+                app.notice = Some("Введи минимум 2 символа кода друга.".to_owned());
                 return iced::Task::none();
             }
             app.social_busy = true;
@@ -3789,6 +3795,7 @@ fn social_page(app: &App) -> Element<'_, Message> {
                     .size(8).color(MUTED),
             ].spacing(4),
             Space::new().width(Length::Fill),
+            quiet_button("Скопировать код", Message::CopySocialCode),
             quiet_button("Обновить", Message::Navigate(Page::Social)),
             quiet_button("Переподключить", Message::SocialConnect),
         ].spacing(10).align_y(Alignment::Center),
