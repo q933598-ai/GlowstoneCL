@@ -1833,6 +1833,15 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                     .err()
                     .map(|error| format!("Не удалось сохранить активный аккаунт: {error}"))
                     .or_else(|| Some("Активный аккаунт изменён.".into()));
+                if app.page == Page::Social {
+                    app.social_client = None;
+                    app.social_user = None;
+                    app.social_profile_id = None;
+                    app.social_friends.clear();
+                    app.social_requests.clear();
+                    app.social_invites.clear();
+                    return social_connect_task(app);
+                }
             }
         }
         Message::DeleteAccount(id) => {
