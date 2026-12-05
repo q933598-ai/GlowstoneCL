@@ -1155,32 +1155,6 @@ pub fn remove_refresh_token(account_id: &str) {
     }
 }
 
-/// Stores the dedicated Glowstone Social bearer token outside state.json.
-pub fn store_social_token(server: &str, username: &str, token: &str) -> Result<(), String> {
-    let account = format!("{}|{}", server.trim_end_matches('/'), username.to_ascii_lowercase());
-    let entry = keyring::Entry::new("GlowstoneCL.Social", &account)
-        .map_err(|error| format!("Не удалось открыть хранилище Glowstone Social: {error}"))?;
-    entry.set_password(token)
-        .map_err(|error| format!("Не удалось сохранить сессию Glowstone Social: {error}"))
-}
-
-pub fn load_social_token(server: &str, username: &str) -> Result<String, String> {
-    let account = format!("{}|{}", server.trim_end_matches('/'), username.to_ascii_lowercase());
-    let entry = keyring::Entry::new("GlowstoneCL.Social", &account)
-        .map_err(|error| format!("Не удалось открыть хранилище Glowstone Social: {error}"))?;
-    entry.get_password().map_err(|error| match error {
-        keyring::Error::NoEntry => "Сессия Glowstone Social не найдена. Войди снова.".to_owned(),
-        other => format!("Не удалось прочитать сессию Glowstone Social: {other}"),
-    })
-}
-
-pub fn remove_social_token(server: &str, username: &str) {
-    let account = format!("{}|{}", server.trim_end_matches('/'), username.to_ascii_lowercase());
-    if let Ok(entry) = keyring::Entry::new("GlowstoneCL.Social", &account) {
-        let _ = entry.delete_credential();
-    }
-}
-
 /// Stores the private key for the automatically-created Social identity.
 /// The key is scoped to one Minecraft profile and server and never enters state.json.
 pub fn store_social_identity_key(
