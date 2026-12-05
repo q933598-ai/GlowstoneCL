@@ -704,7 +704,7 @@ fn create_internal_symlink(
     }
     #[cfg(not(unix))]
     {
-        let _ = (target_path, raw_target);
+        let _ = raw_target;
         return Err("Символические ссылки в Java runtime на этой платформе не поддерживаются.".to_owned());
     }
 
