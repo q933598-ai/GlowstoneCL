@@ -151,6 +151,8 @@ pub enum Message {
     SearchMods,
     ModpackSearchChanged(String),
     SearchModpacks,
+    PickLocalModpack,
+    LocalModpackPicked(Option<PathBuf>),
     ModpacksSearched(Result<Vec<modpacks::ModpackProject>, String>),
     InstallModpack(String, String),
     ModpackInstallFinished(Result<GameInstance, String>),
@@ -842,6 +844,42 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             }
         }
         Message::ModpackSearchChanged(value) => app.modpack_search = value,
+        Message::PickLocalModpack => {
+            if app.modpacks_busy {
+                app.notice = Some("Дождись завершения текущей операции с модпаками.".to_owned());
+                return iced::Task::none();
+            }
+            return iced::Task::perform(
+                async {
+                    rfd::AsyncFileDialog::new()
+                        .set_title("Импортировать модпак Modrinth")
+                        .add_filter("Modrinth modpack (.mrpack)", &["mrpack"])
+                        .pick_file()
+                        .await
+                        .map(|file| file.path().to_path_buf())
+                },
+                Message::LocalModpackPicked,
+            );
+        }
+        Message::LocalModpackPicked(path) => {
+            let Some(path) = path else {
+                return iced::Task::none();
+            };
+            if app.modpacks_busy {
+                app.notice = Some("Дождись завершения текущей операции с модпаками.".to_owned());
+                return iced::Task::none();
+            }
+            let file_name = path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "modpack.mrpack".to_owned());
+            app.modpacks_busy = true;
+            app.modpack_installing = None;
+            app.notice = Some(format!("Импортирую локальный модпак {file_name}…"));
+            return iced::Task::perform(
+                modpacks::install_file(path),
+                Message::ModpackInstallFinished,
+            );
+        }
         Message::SearchModpacks => {
             app.modpacks_busy = true;
             return iced::Task::perform(
@@ -7498,15 +7536,22 @@ fn modpacks_page(app: &App) -> Element<'_, Message> {
     let mut content = column![
         section_header("МОДПАКИ", "Каталог Modrinth · каждый модпак устанавливается в отдельную Java-сборку."),
         container(
-            row![
-                text_input("Найти модпак: Create, Cobblemon, Vanilla+…", &app.modpack_search)
-                    .on_input(Message::ModpackSearchChanged)
-                    .on_submit(Message::SearchModpacks)
-                    .padding(10)
-                    .size(10)
-                    .width(Length::Fill),
-                primary_button("Найти", Message::SearchModpacks),
-            ].spacing(8)
+            column![
+                row![
+                    text_input("Найти модпак на Modrinth…", &app.modpack_search)
+                        .on_input(Message::ModpackSearchChanged)
+                        .on_submit(Message::SearchModpacks)
+                        .padding(10)
+                        .size(10)
+                        .width(Length::Fill),
+                    primary_button("Найти", Message::SearchModpacks),
+                ].spacing(8),
+                row![
+                    primary_button("Импортировать локальный .mrpack", Message::PickLocalModpack),
+                    text("Можно импортировать собственную сборку без публикации на Modrinth.")
+                        .size(9).color(MUTED),
+                ].spacing(10).align_y(Alignment::Center),
+            ].spacing(10)
         )
         .padding(12)
         .width(Length::Fill)
@@ -7521,8 +7566,8 @@ fn modpacks_page(app: &App) -> Element<'_, Message> {
             container(
                 column![
                     icon("package", PURPLE, 25.0),
-                    text("Подходящие модпаки не найдены").size(12).color(TEXT),
-                    text("Поищи по названию или автору.").size(9).color(MUTED),
+                    text("Каталог пока пуст").size(12).color(TEXT),
+                    text("Найди модпак на Modrinth или импортируй локальный .mrpack выше.").size(9).color(MUTED),
                 ].spacing(7).align_x(Alignment::Center)
             )
             .padding(18)
