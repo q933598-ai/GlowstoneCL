@@ -898,6 +898,11 @@ pub fn remove(instance_id: &str, project_id: &str) -> Result<Vec<InstalledMod>, 
 
 
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glowstone_core::ClientDistribution;
+
     #[test]
     fn rejects_private_hosts_and_non_https_redirects() {
         assert!(!safe_https_redirect(&reqwest::Url::parse("http://example.com/file").unwrap()));
@@ -905,11 +910,6 @@ pub fn remove(instance_id: &str, project_id: &str) -> Result<Vec<InstalledMod>, 
         assert!(!safe_https_redirect(&reqwest::Url::parse("https://localhost/file").unwrap()));
         assert!(safe_https_redirect(&reqwest::Url::parse("https://cdn.modrinth.com/file").unwrap()));
     }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use glowstone_core::ClientDistribution;
 
     fn profile(client: ClientDistribution, loader: LoaderKind) -> GameInstance {
         GameInstance {
