@@ -1663,6 +1663,13 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             let launch_log = app.launch_log.clone();
             let game_name = instance.name.clone();
             let launch_message_id = id.clone();
+            let social_activity = match &instance.platform {
+                GamePlatform::Java => "Minecraft Java",
+                GamePlatform::Horizon => "Minecraft Horizon",
+                GamePlatform::HorizonOffline => "Horizon Offline",
+            };
+            let social_version = instance.game_version.clone();
+            let social_instance_name = instance.name.clone();
             let launch_task = iced::Task::perform(
                 game::launch_instance(instance, account, client_id, launch_log),
                 move |result| Message::LaunchFinished(launch_message_id, result),
@@ -1671,16 +1678,15 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             if let Some(client) = app.social_client.clone() {
                 let status = app.social_status.clone();
                 let visibility = app.social_visibility.clone();
-                let activity = match &instance.platform {
-                    GamePlatform::Java => "Minecraft Java",
-                    GamePlatform::Horizon => "Minecraft Horizon",
-                    GamePlatform::HorizonOffline => "Horizon Offline",
-                };
-                let version = instance.game_version.clone();
-                let name = instance.name.clone();
                 tasks.push(iced::Task::perform(
                     async move {
-                        client.set_presence(&status, Some(activity), Some(&version), Some(&name), &visibility).await
+                        client.set_presence(
+                            &status,
+                            Some(social_activity),
+                            Some(&social_version),
+                            Some(&social_instance_name),
+                            &visibility,
+                        ).await
                     },
                     Message::SocialPresenceFinished,
                 ));
