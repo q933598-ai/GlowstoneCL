@@ -1288,8 +1288,18 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 }
             }
         }
-        Message::JavaDefaultMemoryMinChanged(value) => app.data.settings.java_default_memory_min = value,
-        Message::JavaDefaultMemoryMaxChanged(value) => app.data.settings.java_default_memory_max = value,
+        Message::JavaDefaultMemoryMinChanged(value) => {
+            app.data.settings.java_default_memory_min = value.clone();
+            if !app.show_instance_creator {
+                app.create_memory_min = value;
+            }
+        }
+        Message::JavaDefaultMemoryMaxChanged(value) => {
+            app.data.settings.java_default_memory_max = value.clone();
+            if !app.show_instance_creator {
+                app.create_memory_max = value;
+            }
+        }
         Message::JavaDefaultJvmArgsChanged(value) => app.data.settings.java_default_jvm_args = value,
         Message::SaveJavaDefaults => {
             let settings = &app.data.settings;
