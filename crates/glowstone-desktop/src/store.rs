@@ -1181,44 +1181,38 @@ pub fn remove_social_token(server: &str, username: &str) {
     }
 }
 
-/// Stores an automatically-created Social identity bound to one local Minecraft profile.
-/// Credentials are never shown to the user and never written to state.json.
-pub fn store_social_credentials(
+/// Stores the private key for the automatically-created Social identity.
+/// The key is scoped to one Minecraft profile and server and never enters state.json.
+pub fn store_social_identity_key(
     server: &str,
     profile_id: &str,
-    username: &str,
-    password: &str,
+    private_key_pkcs8_base64: &str,
 ) -> Result<(), String> {
     let account = format!("{}|{}", server.trim_end_matches('/'), profile_id);
-    let entry = keyring::Entry::new("GlowstoneCL.Social.Profile", &account)
-        .map_err(|error| format!("Не удалось открыть хранилище профиля Social: {error}"))?;
-    entry.set_password(&format!("{username}\n{password}"))
-        .map_err(|error| format!("Не удалось сохранить внутренний ключ Social-профиля: {error}"))
+    let entry = keyring::Entry::new("GlowstoneCL.Social.ProfileKey", &account)
+        .map_err(|error| format!("Не удалось открыть хранилище ключа Social-профиля: {error}"))?;
+    entry.set_password(private_key_pkcs8_base64)
+        .map_err(|error| format!("Не удалось сохранить ключ Social-профиля: {error}"))
 }
 
-pub fn load_social_credentials(
+pub fn load_social_identity_key(
     server: &str,
     profile_id: &str,
-) -> Result<Option<(String, String)>, String> {
+) -> Result<Option<String>, String> {
     let account = format!("{}|{}", server.trim_end_matches('/'), profile_id);
-    let entry = keyring::Entry::new("GlowstoneCL.Social.Profile", &account)
-        .map_err(|error| format!("Не удалось открыть хранилище профиля Social: {error}"))?;
-    let value = match entry.get_password() {
-        Ok(value) => value,
-        Err(keyring::Error::NoEntry) => return Ok(None),
-        Err(error) => return Err(format!("Не удалось прочитать внутренний ключ Social-профиля: {error}")),
-    };
-    let (username, password) = value.split_once('\n')
-        .ok_or_else(|| "Сохранённые данные Social-профиля повреждены. Удали ключ профиля и подключи его заново.".to_owned())?;
-    if username.is_empty() || password.is_empty() {
-        return Err("Сохранённые данные Social-профиля повреждены.".to_owned());
+    let entry = keyring::Entry::new("GlowstoneCL.Social.ProfileKey", &account)
+        .map_err(|error| format!("Не удалось открыть хранилище ключа Social-профиля: {error}"))?;
+    match entry.get_password() {
+        Ok(value) if !value.is_empty() => Ok(Some(value)),
+        Ok(_) => Err("Сохранённый ключ Social-профиля пуст.".to_owned()),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(format!("Не удалось прочитать ключ Social-профиля: {error}")),
     }
-    Ok(Some((username.to_owned(), password.to_owned())))
 }
 
-pub fn remove_social_credentials(server: &str, profile_id: &str) {
+pub fn remove_social_identity_key(server: &str, profile_id: &str) {
     let account = format!("{}|{}", server.trim_end_matches('/'), profile_id);
-    if let Ok(entry) = keyring::Entry::new("GlowstoneCL.Social.Profile", &account) {
+    if let Ok(entry) = keyring::Entry::new("GlowstoneCL.Social.ProfileKey", &account) {
         let _ = entry.delete_credential();
     }
 }
