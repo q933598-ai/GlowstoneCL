@@ -49,6 +49,22 @@ pub enum Page {
     Settings,
     InstanceSettings,
     News,
+    Social,
+}
+
+#[derive(Debug, Clone)]
+enum SocialAction {
+    AcceptRequest(String),
+    RejectRequest(String),
+    RemoveFriend(String),
+    BlockUser(String),
+}
+
+#[derive(Debug, Clone)]
+enum SocialInviteAction {
+    Accept(String),
+    Decline(String),
+    Revoke(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +101,31 @@ impl From<PlatformChoice> for GamePlatform {
 #[derive(Debug, Clone)]
 pub enum Message {
     Navigate(Page),
+    SocialServerChanged(String),
+    SocialUsernameChanged(String),
+    SocialDisplayNameChanged(String),
+    SocialPasswordChanged(String),
+    SocialSearchChanged(String),
+    SocialRegisterModeChanged(bool),
+    SocialLogin,
+    SocialRegister,
+    SocialAuthFinished(Result<(social::SocialClient, social::SocialUser), String>),
+    SocialDashboardLoaded(Result<social::SocialDashboard, String>),
+    SocialSearch,
+    SocialSearchLoaded(Result<Vec<social::SocialUser>, String>),
+    SocialSendRequest(String),
+    SocialRequestSent(Result<social::SocialFriendRequest, String>),
+    SocialActionFinished(SocialAction, Result<(), String>),
+    SocialInviteFriend(String),
+    SocialInviteCreated(Result<social::SocialInvite, String>),
+    SocialInviteActionFinished(SocialInviteAction, Result<(), String>),
+    SocialSetStatus(String),
+    SocialSetVisibility(String),
+    SocialPresenceFinished(Result<(), String>),
+    SocialHeartbeat,
+    SocialHeartbeatFinished(Result<(), String>),
+    SocialLogout,
+    SocialLogoutFinished(Result<(), String>),
     SelectPlatform(PlatformChoice),
     SelectClient(ClientDistribution),
     SelectLoader(LoaderKind),
@@ -260,6 +301,21 @@ pub struct App {
     loader: LoaderKind,
     search: String,
     notice: Option<String>,
+    social_server_input: String,
+    social_username_input: String,
+    social_display_name_input: String,
+    social_password_input: String,
+    social_register_mode: bool,
+    social_search_query: String,
+    social_search_results: Vec<social::SocialUser>,
+    social_client: Option<social::SocialClient>,
+    social_user: Option<social::SocialUser>,
+    social_friends: Vec<social::SocialFriend>,
+    social_requests: Vec<social::SocialFriendRequest>,
+    social_invites: Vec<social::SocialInvite>,
+    social_status: String,
+    social_visibility: String,
+    social_busy: bool,
     art: image::Handle,
     data: PersistedState,
     instance_name: String,
@@ -420,6 +476,21 @@ impl Default for App {
             loader: LoaderKind::Vanilla,
             search: String::new(),
             notice: None,
+            social_server_input: data.settings.social_server_url.clone(),
+            social_username_input: data.settings.social_username.clone(),
+            social_display_name_input: data.settings.social_display_name.clone(),
+            social_password_input: String::new(),
+            social_register_mode: false,
+            social_search_query: String::new(),
+            social_search_results: Vec::new(),
+            social_client: None,
+            social_user: None,
+            social_friends: Vec::new(),
+            social_requests: Vec::new(),
+            social_invites: Vec::new(),
+            social_status: data.settings.social_presence_status.clone(),
+            social_visibility: data.settings.social_presence_visibility.clone(),
+            social_busy: false,
             art: image::Handle::from_bytes(&include_bytes!("../assets/hero.jpg")[..]),
             instance_name: String::new(),
             instance_description: String::new(),
@@ -611,6 +682,24 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 app.page_transition_alpha = 0.30;
             }
             app.page = page;
+            if page == Page::Social {
+                app.notice = None;
+                if let Some(client) = app.social_client.clone() {
+                    app.social_busy = true;
+                    return iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded);
+                }
+                let server = app.data.settings.social_server_url.clone();
+                let username = app.data.settings.social_username.clone();
+                if !server.is_empty() && !username.is_empty() {
+                    if let Ok(token) = store::load_social_token(&server, &username) {
+                        app.social_busy = true;
+                        return iced::Task::perform(
+                            async move { social::SocialClient::restore(&server, token).await },
+                            Message::SocialAuthFinished,
+                        );
+                    }
+                }
+            }
             if page == Page::Modpacks && app.modpack_results.is_empty() && !app.modpacks_busy {
                 app.modpacks_busy = true;
                 return iced::Task::perform(
@@ -2638,6 +2727,245 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 Err(error) => format!("Не удалось открыть Discord Developer Portal: {error}"),
             });
         }
+        Message::SocialServerChanged(value) => app.social_server_input = value,
+        Message::SocialUsernameChanged(value) => app.social_username_input = value,
+        Message::SocialDisplayNameChanged(value) => app.social_display_name_input = value,
+        Message::SocialPasswordChanged(value) => app.social_password_input = value,
+        Message::SocialSearchChanged(value) => app.social_search_query = value,
+        Message::SocialRegisterModeChanged(enabled) => {
+            app.social_register_mode = enabled;
+            app.social_password_input.clear();
+        }
+        Message::SocialLogin => {
+            if app.social_busy { return iced::Task::none(); }
+            let server = app.social_server_input.clone();
+            let username = app.social_username_input.trim().to_owned();
+            let password = app.social_password_input.clone();
+            if username.is_empty() || password.is_empty() {
+                app.notice = Some("Укажи Glowstone ID и пароль.".to_owned());
+                return iced::Task::none();
+            }
+            app.social_busy = true;
+            return iced::Task::perform(
+                async move { social::SocialClient::login(&server, &username, &password).await },
+                Message::SocialAuthFinished,
+            );
+        }
+        Message::SocialRegister => {
+            if app.social_busy { return iced::Task::none(); }
+            let server = app.social_server_input.clone();
+            let username = app.social_username_input.trim().to_owned();
+            let display_name = app.social_display_name_input.trim().to_owned();
+            let password = app.social_password_input.clone();
+            if username.is_empty() || display_name.is_empty() || password.is_empty() {
+                app.notice = Some("Заполни Glowstone ID, отображаемое имя и пароль.".to_owned());
+                return iced::Task::none();
+            }
+            app.social_busy = true;
+            return iced::Task::perform(
+                async move { social::SocialClient::register(&server, &username, &display_name, &password).await },
+                Message::SocialAuthFinished,
+            );
+        }
+        Message::SocialAuthFinished(result) => {
+            match result {
+                Ok((client, user)) => return complete_social_session(app, client, user),
+                Err(error) => {
+                    app.social_busy = false;
+                    app.notice = Some(error);
+                }
+            }
+        }
+        Message::SocialDashboardLoaded(result) => {
+            app.social_busy = false;
+            match result {
+                Ok(dashboard) => {
+                    app.social_user = Some(dashboard.me);
+                    app.social_friends = dashboard.friends;
+                    app.social_requests = dashboard.requests;
+                    app.social_invites = dashboard.invites;
+                    app.notice = None;
+                }
+                Err(error) => app.notice = Some(error),
+            }
+        }
+        Message::SocialSearch => {
+            let Some(client) = app.social_client.clone() else {
+                app.notice = Some("Сначала войди в Glowstone Social.".to_owned());
+                return iced::Task::none();
+            };
+            let query = app.social_search_query.trim().to_owned();
+            if query.len() < 2 {
+                app.notice = Some("Для поиска введи минимум 2 символа Glowstone ID.".to_owned());
+                return iced::Task::none();
+            }
+            app.social_busy = true;
+            return iced::Task::perform(client.search_users(&query), Message::SocialSearchLoaded);
+        }
+        Message::SocialSearchLoaded(result) => {
+            app.social_busy = false;
+            match result {
+                Ok(users) => {
+                    app.social_search_results = users;
+                    app.notice = Some(format!("Найдено игроков: {}", app.social_search_results.len()));
+                }
+                Err(error) => app.notice = Some(error),
+            }
+        }
+        Message::SocialSendRequest(username) => {
+            let Some(client) = app.social_client.clone() else { return iced::Task::none(); };
+            return iced::Task::perform(
+                client.send_friend_request(&username),
+                Message::SocialRequestSent,
+            );
+        }
+        Message::SocialRequestSent(result) => {
+            match result {
+                Ok(request) => {
+                    app.notice = Some(if request.incoming {
+                        format!("У тебя уже есть входящая заявка от @{} — прими её в списке.", request.from.username)
+                    } else {
+                        format!("Заявка отправлена игроку @{}.", request.to.username)
+                    });
+                    if let Some(client) = app.social_client.clone() {
+                        return iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded);
+                    }
+                }
+                Err(error) => app.notice = Some(error),
+            }
+        }
+        Message::SocialActionFinished(action, result) => {
+            match result {
+                Ok(()) => {
+                    app.notice = Some(match action {
+                        SocialAction::AcceptRequest(_) => "Заявка принята. Вы теперь друзья.".to_owned(),
+                        SocialAction::RejectRequest(_) => "Заявка отклонена.".to_owned(),
+                        SocialAction::RemoveFriend(_) => "Игрок удалён из друзей.".to_owned(),
+                        SocialAction::BlockUser(_) => "Игрок заблокирован.".to_owned(),
+                    });
+                    if let Some(client) = app.social_client.clone() {
+                        return iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded);
+                    }
+                }
+                Err(error) => app.notice = Some(error),
+            }
+        }
+        Message::SocialInviteFriend(friend_id) => {
+            let Some(client) = app.social_client.clone() else { return iced::Task::none(); };
+            let selected_id = app.data.settings.selected_instance_id.as_deref();
+            let instance = selected_id
+                .and_then(|id| app.data.instances.iter().find(|instance| instance.id.0 == id))
+                .or_else(|| app.data.instances.last());
+            let Some(instance) = instance else {
+                app.notice = Some("Сначала создай сборку Minecraft, чтобы отправить приглашение.".to_owned());
+                return iced::Task::none();
+            };
+            let version = instance.game_version.clone();
+            let label = instance.name.clone();
+            return iced::Task::perform(
+                client.send_invite(&friend_id, &version, &label),
+                Message::SocialInviteCreated,
+            );
+        }
+        Message::SocialInviteCreated(result) => {
+            match result {
+                Ok(invite) => app.notice = Some(format!("Приглашение отправлено игроку @{} (действует 5 минут).", invite.to.username)),
+                Err(error) => app.notice = Some(error),
+            }
+            if let Some(client) = app.social_client.clone() {
+                return iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded);
+            }
+        }
+        Message::SocialInviteActionFinished(action, result) => {
+            match result {
+                Ok(()) => {
+                    app.notice = Some(match action {
+                        SocialInviteAction::Accept(_) => "Приглашение принято. P2P-подключение будет отдельным этапом.".to_owned(),
+                        SocialInviteAction::Decline(_) => "Приглашение отклонено.".to_owned(),
+                        SocialInviteAction::Revoke(_) => "Приглашение отозвано.".to_owned(),
+                    });
+                    if let Some(client) = app.social_client.clone() {
+                        return iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded);
+                    }
+                }
+                Err(error) => app.notice = Some(error),
+            }
+        }
+        Message::SocialSetStatus(status) => {
+            if !matches!(status.as_str(), "online" | "busy" | "invisible") { return iced::Task::none(); }
+            app.social_status = status.clone();
+            app.data.settings.social_presence_status = status.clone();
+            let _ = store::save(&app.data);
+            if let Some(client) = app.social_client.clone() {
+                let visibility = app.social_visibility.clone();
+                return iced::Task::perform(
+                    client.set_presence(&status, Some("GlowstoneCL"), None, None, &visibility),
+                    Message::SocialPresenceFinished,
+                );
+            }
+        }
+        Message::SocialSetVisibility(visibility) => {
+            if !matches!(visibility.as_str(), "friends" | "nobody") { return iced::Task::none(); }
+            app.social_visibility = visibility.clone();
+            app.data.settings.social_presence_visibility = visibility.clone();
+            let _ = store::save(&app.data);
+            if let Some(client) = app.social_client.clone() {
+                let status = app.social_status.clone();
+                return iced::Task::perform(
+                    client.set_presence(&status, Some("GlowstoneCL"), None, None, &visibility),
+                    Message::SocialPresenceFinished,
+                );
+            }
+        }
+        Message::SocialPresenceFinished(result) => {
+            if let Err(error) = result { app.notice = Some(format!("Не удалось обновить присутствие: {error}")); }
+        }
+        Message::SocialHeartbeat => {
+            if let Some(client) = app.social_client.clone() {
+                return iced::Task::batch(vec![
+                    iced::Task::perform(client.heartbeat(), Message::SocialHeartbeatFinished),
+                    iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded),
+                ]);
+            }
+        }
+        Message::SocialHeartbeatFinished(result) => {
+            if let Err(error) = result {
+                if error.contains("вход") || error.contains("HTTP 401") {
+                    app.social_client = None;
+                    app.social_user = None;
+                    app.notice = Some("Сессия Glowstone Social истекла. Войди снова.".to_owned());
+                }
+            }
+        }
+        Message::SocialLogout => {
+            if let Some(client) = app.social_client.clone() {
+                let server = app.data.settings.social_server_url.clone();
+                let username = app.data.settings.social_username.clone();
+                return iced::Task::perform(
+                    async move {
+                        let _ = client.set_presence("invisible", None, None, None, "nobody").await;
+                        let _ = client.logout().await;
+                        (server, username)
+                    },
+                    Message::SocialLogoutFinished,
+                );
+            }
+            app.notice = Some("Сессия Glowstone Social уже закрыта.".to_owned());
+        }
+        Message::SocialLogoutFinished((server, username)) => {
+            store::remove_social_token(&server, &username);
+            app.social_client = None;
+            app.social_user = None;
+            app.social_friends.clear();
+            app.social_requests.clear();
+            app.social_invites.clear();
+            app.social_search_results.clear();
+            app.social_password_input.clear();
+            app.data.settings.social_username.clear();
+            app.data.settings.social_display_name.clear();
+            let _ = store::save(&app.data);
+            app.notice = Some("Ты вышел из Glowstone Social.".to_owned());
+        }
         Message::Info(message) => app.notice = Some(message.to_owned()),
     }
 
@@ -2685,6 +3013,13 @@ pub fn subscription(app: &App) -> iced::Subscription<Message> {
         );
     }
 
+    if app.social_client.is_some() {
+        subscriptions.push(
+            iced::time::every(std::time::Duration::from_secs(25))
+                .map(|_| Message::SocialHeartbeat),
+        );
+    }
+
     if app.tray_active {
         subscriptions.push(
             iced::time::every(std::time::Duration::from_millis(350))
@@ -2708,7 +3043,7 @@ pub fn subscription(app: &App) -> iced::Subscription<Message> {
 }
 
 pub fn view(app: &App) -> Element<'_, Message> {
-    let page_body: Element<'_, Message> = if matches!(app.page, Page::Catalog | Page::InstanceSettings) {
+    let page_body: Element<'_, Message> = if matches!(app.page, Page::Catalog | Page::InstanceSettings | Page::Social) {
         scrollable(main_content(app))
             .height(Length::Fill)
             .width(Length::Fill)
@@ -2927,6 +3262,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         section_label(if english { "LIBRARY" } else { "БИБЛИОТЕКА" }),
         nav_button("home", if english { "Home" } else { "Главная" }, Page::Home, app.page),
         nav_button("instances", if english { "Instances" } else { "Мои сборки" }, Page::Instances, app.page),
+        nav_button("users", if english { "Glowstone Social" } else { "Glowstone Social" }, Page::Social, app.page),
     ]
     .spacing(6);
 
@@ -3226,6 +3562,78 @@ fn round_action(icon_name: &'static str, message: Message) -> Element<'static, M
         .into()
 }
 
+
+fn complete_social_session(
+    app: &mut App,
+    client: social::SocialClient,
+    user: social::SocialUser,
+) -> iced::Task<Message> {
+    let server = client.server_url().to_owned();
+    let username = user.username.clone();
+    let token = client.session_token().unwrap_or_default().to_owned();
+    let keyring_result = store::store_social_token(&server, &username, &token);
+    app.data.settings.social_server_url = server;
+    app.data.settings.social_username = username.clone();
+    app.data.settings.social_display_name = user.display_name.clone();
+    app.social_server_input = app.data.settings.social_server_url.clone();
+    app.social_username_input = username.clone();
+    app.social_display_name_input = user.display_name.clone();
+    app.social_password_input.clear();
+    app.social_client = Some(client.clone());
+    app.social_user = Some(user.clone());
+    app.social_busy = false;
+    let save_result = store::save(&app.data);
+    app.notice = Some(match (keyring_result, save_result) {
+        (Ok(()), Ok(())) => format!("Glowstone Social: аккаунт @{} подключён.", user.username),
+        (Err(error), _) => format!("Аккаунт подключён только до закрытия лаунчера: не удалось сохранить сессию в системном хранилище ({error})."),
+        (_, Err(error)) => format!("Аккаунт @{} подключён, но настройки не сохранены: {error}", user.username),
+    });
+    let status = app.social_status.clone();
+    let visibility = app.social_visibility.clone();
+    iced::Task::batch(vec![
+        iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded),
+        iced::Task::perform(
+            client.set_presence(&status, Some("GlowstoneCL"), None, None, &visibility),
+            Message::SocialPresenceFinished,
+        ),
+    ])
+}
+
+fn social_action_task(
+    client: social::SocialClient,
+    action: SocialAction,
+) -> iced::Task<Message> {
+    let action_for_task = action.clone();
+    iced::Task::perform(
+        async move {
+            match action_for_task {
+                SocialAction::AcceptRequest(id) => client.accept_friend_request(&id).await,
+                SocialAction::RejectRequest(id) => client.reject_friend_request(&id).await,
+                SocialAction::RemoveFriend(id) => client.remove_friend(&id).await,
+                SocialAction::BlockUser(id) => client.block_user(&id).await,
+            }
+        },
+        move |result| Message::SocialActionFinished(action, result),
+    )
+}
+
+fn social_invite_action_task(
+    client: social::SocialClient,
+    action: SocialInviteAction,
+) -> iced::Task<Message> {
+    let action_for_task = action.clone();
+    iced::Task::perform(
+        async move {
+            match action_for_task {
+                SocialInviteAction::Accept(id) => client.accept_invite(&id).await,
+                SocialInviteAction::Decline(id) => client.decline_invite(&id).await,
+                SocialInviteAction::Revoke(id) => client.revoke_invite(&id).await,
+            }
+        },
+        move |result| Message::SocialInviteActionFinished(action, result),
+    )
+}
+
 fn main_content(app: &App) -> Element<'_, Message> {
     match app.page {
         Page::Home => home_page(app),
@@ -3239,7 +3647,293 @@ fn main_content(app: &App) -> Element<'_, Message> {
         Page::Modpacks => modpacks_page(app),
         Page::Downloads => downloads_page(app),
         Page::News => news_page(app),
+        Page::Social => social_page(app),
     }
+}
+
+fn social_page(app: &App) -> Element<'_, Message> {
+    let Some(user) = app.social_user.as_ref() else {
+        return container(
+            column![
+                row![
+                    icon("users", CYAN, 24.0),
+                    column![
+                        text("Glowstone Social").size(21).color(TEXT),
+                        text("Отдельный аккаунт друзей, присутствия и игровых приглашений")
+                            .size(9).color(MUTED),
+                    ].spacing(3),
+                ].spacing(12).align_y(Alignment::Center),
+                text("Адрес сервера").size(9).color(MUTED),
+                text_input("https://social.example.net", &app.social_server_input)
+                    .on_input(Message::SocialServerChanged).padding(10).size(10),
+                text("Glowstone ID").size(9).color(MUTED),
+                text_input("например, glow_player", &app.social_username_input)
+                    .on_input(Message::SocialUsernameChanged).padding(10).size(10),
+                if app.social_register_mode {
+                    column![
+                        text("Отображаемое имя").size(9).color(MUTED),
+                        text_input("Как тебя будут видеть друзья", &app.social_display_name_input)
+                            .on_input(Message::SocialDisplayNameChanged).padding(10).size(10),
+                    ].spacing(6)
+                } else {
+                    column![].spacing(0)
+                },
+                text("Пароль Glowstone Social · от 10 символов").size(9).color(MUTED),
+                text_input("Пароль", &app.social_password_input)
+                    .secure(true)
+                    .on_input(Message::SocialPasswordChanged).padding(10).size(10),
+                row![
+                    primary_button(
+                        if app.social_busy {
+                            "Подключение…"
+                        } else if app.social_register_mode {
+                            "Создать аккаунт"
+                        } else {
+                            "Войти"
+                        },
+                        if app.social_register_mode { Message::SocialRegister } else { Message::SocialLogin },
+                    ),
+                    quiet_button(
+                        if app.social_register_mode { "Уже есть аккаунт? Войти" } else { "Создать Glowstone ID" },
+                        Message::SocialRegisterModeChanged(!app.social_register_mode),
+                    ),
+                ].spacing(8).align_y(Alignment::Center),
+                text("Это не Microsoft-вход. Пароль используется только для Glowstone Social; Microsoft refresh/access token сюда не передаются.")
+                    .size(8).color(SUBTLE),
+                text("Для удалённого сервера используется только HTTPS. HTTP доступен лишь для localhost при локальной разработке.")
+                    .size(8).color(SUBTLE),
+                if let Some(notice) = app.notice.as_ref() {
+                    text(notice).size(9).color(CYAN)
+                } else {
+                    text("").size(1)
+                },
+            ].spacing(10),
+        )
+        .padding(22)
+        .width(Length::Fill)
+        .style(|_| glass_style(PANEL, EDGE))
+        .into();
+    };
+
+    let status_label = match app.social_status.as_str() {
+        "busy" => "Не беспокоить",
+        "invisible" => "Невидимый",
+        _ => "В сети",
+    };
+    let visibility_label = if app.social_visibility == "nobody" { "Никто" } else { "Только друзья" };
+
+    let header = container(
+        row![
+            container(icon("user-round", CYAN, 22.0))
+                .width(48).height(48).align_x(Alignment::Center).align_y(Alignment::Center)
+                .style(|_| glass_style(CYAN_DARK, EDGE_BRIGHT)),
+            column![
+                text(user.display_name.clone()).size(17).color(TEXT),
+                text(format!("@{}", user.username)).size(9).color(CYAN),
+                text(format!("Статус: {status_label} · Видимость: {visibility_label}"))
+                    .size(8).color(MUTED),
+            ].spacing(4),
+            Space::new().width(Length::Fill),
+            quiet_button("Обновить", Message::Navigate(Page::Social)),
+            quiet_button("Выйти", Message::SocialLogout),
+        ].spacing(10).align_y(Alignment::Center),
+    ).padding(14).width(Length::Fill).style(|_| glass_style(PANEL, EDGE));
+
+    let presence = container(
+        column![
+            text("Присутствие").size(12).color(TEXT),
+            text("Выбери, какой статус увидят друзья. Невидимый скрывает активность.")
+                .size(8).color(MUTED),
+            row![
+                quiet_button("В сети", Message::SocialSetStatus("online".to_owned())),
+                quiet_button("Не беспокоить", Message::SocialSetStatus("busy".to_owned())),
+                quiet_button("Невидимый", Message::SocialSetStatus("invisible".to_owned())),
+            ].spacing(7),
+            row![
+                text("Кому показывать статус").size(9).color(MUTED),
+                quiet_button("Только друзьям", Message::SocialSetVisibility("friends".to_owned())),
+                quiet_button("Никому", Message::SocialSetVisibility("nobody".to_owned())),
+            ].spacing(7).align_y(Alignment::Center),
+        ].spacing(8),
+    ).padding(13).width(Length::Fill).style(|_| glass_style(PANEL, EDGE));
+
+    let search = container(
+        column![
+            text("Найти игрока").size(12).color(TEXT),
+            row![
+                text_input("Введи Glowstone ID", &app.social_search_query)
+                    .on_input(Message::SocialSearchChanged)
+                    .on_submit(Message::SocialSearch)
+                    .padding(9).size(10).width(Length::Fill),
+                primary_button("Поиск", Message::SocialSearch),
+            ].spacing(8).align_y(Alignment::Center),
+        ].spacing(8),
+    ).padding(13).width(Length::Fill).style(|_| glass_style(PANEL, EDGE));
+
+    let mut search_results = column![].spacing(7);
+    for result in &app.social_search_results {
+        let username = result.username.clone();
+        search_results = search_results.push(container(
+            row![
+                column![
+                    text(result.display_name.clone()).size(10).color(TEXT),
+                    text(format!("@{}", result.username)).size(8).color(MUTED),
+                ].spacing(3),
+                Space::new().width(Length::Fill),
+                quiet_button("Добавить", Message::SocialSendRequest(username)),
+            ].align_y(Alignment::Center),
+        ).padding(9).width(Length::Fill).style(|_| glass_style(PANEL_LIGHT, EDGE)));
+    }
+
+    let mut requests = column![
+        row![
+            text("Заявки в друзья").size(12).color(TEXT),
+            Space::new().width(Length::Fill),
+            text(format!("{}", app.social_requests.len())).size(9).color(MUTED),
+        ].align_y(Alignment::Center),
+    ].spacing(8);
+    let mut incoming_count = 0usize;
+    for request in &app.social_requests {
+        let incoming = request.incoming;
+        let other = if incoming { &request.from } else { &request.to };
+        if incoming { incoming_count += 1; }
+        let name = format!("{} · @{}", other.display_name, other.username);
+        let row_content = if incoming {
+            row![
+                column![
+                    text(name).size(9).color(TEXT),
+                    text("Хочет добавить тебя в друзья").size(8).color(MUTED),
+                ].spacing(3),
+                Space::new().width(Length::Fill),
+                quiet_button("Принять", Message::SocialActionFinished(
+                    SocialAction::AcceptRequest(request.id.clone()), Ok(())
+                )),
+                quiet_button("Отклонить", Message::SocialActionFinished(
+                    SocialAction::RejectRequest(request.id.clone()), Ok(())
+                )),
+            ].spacing(6).align_y(Alignment::Center)
+        } else {
+            row![
+                column![
+                    text(name).size(9).color(TEXT),
+                    text("Заявка отправлена").size(8).color(MUTED),
+                ].spacing(3),
+                Space::new().width(Length::Fill),
+            ].align_y(Alignment::Center)
+        };
+        requests = requests.push(container(row_content).padding(9).width(Length::Fill)
+            .style(|_| glass_style(PANEL_LIGHT, EDGE)));
+    }
+    if app.social_requests.is_empty() {
+        requests = requests.push(text("Заявок пока нет.").size(9).color(MUTED));
+    }
+
+    let mut friends = column![
+        row![
+            text("Друзья").size(12).color(TEXT),
+            Space::new().width(Length::Fill),
+            text(format!("{}", app.social_friends.len())).size(9).color(MUTED),
+        ].align_y(Alignment::Center),
+    ].spacing(8);
+    for friend in &app.social_friends {
+        let user_id = friend.user.id.clone();
+        let presence = friend.presence.as_ref();
+        let state = presence.map(|p| p.status.as_str()).unwrap_or("offline");
+        let (state_label, state_color) = match state {
+            "busy" => ("Не беспокоить", ORANGE),
+            "online" => ("В сети", GREEN),
+            _ => ("Не в сети", SUBTLE),
+        };
+        let activity = presence.and_then(|p| p.activity.as_deref()).unwrap_or("Не играет");
+        let instance = presence.and_then(|p| p.instance_label.as_deref());
+        let details = if let Some(instance) = instance {
+            format!("{activity} · {instance}")
+        } else {
+            activity.to_owned()
+        };
+        friends = friends.push(container(
+            row![
+                container(icon("user-round", state_color, 18.0))
+                    .width(38).height(38).align_x(Alignment::Center).align_y(Alignment::Center)
+                    .style(move |_| glass_style(Color::from_rgba(state_color.r, state_color.g, state_color.b, 0.14), EDGE)),
+                column![
+                    text(format!("{} · @{}", friend.user.display_name, friend.user.username)).size(9).color(TEXT),
+                    text(state_label).size(8).color(state_color),
+                    text(details).size(8).color(MUTED),
+                ].spacing(3),
+                Space::new().width(Length::Fill),
+                quiet_button("Пригласить", Message::SocialInviteFriend(user_id.clone())),
+                quiet_button("Блок", Message::SocialActionFinished(SocialAction::BlockUser(user_id.clone()), Ok(()))),
+                quiet_button("Удалить", Message::SocialActionFinished(SocialAction::RemoveFriend(user_id), Ok(()))),
+            ].spacing(7).align_y(Alignment::Center),
+        ).padding(9).width(Length::Fill).style(|_| glass_style(PANEL_LIGHT, EDGE)));
+    }
+    if app.social_friends.is_empty() {
+        friends = friends.push(text("Пока нет друзей. Найди игрока по Glowstone ID и отправь заявку.").size(9).color(MUTED));
+    }
+
+    let mut invites = column![
+        row![
+            text("Игровые приглашения").size(12).color(TEXT),
+            Space::new().width(Length::Fill),
+            text(format!("{}", app.social_invites.len())).size(9).color(MUTED),
+        ].align_y(Alignment::Center),
+    ].spacing(8);
+    for invite in app.social_invites.iter().take(8) {
+        let other = if invite.incoming { &invite.from } else { &invite.to };
+        let direction = if invite.incoming { "Приглашает" } else { "Ты пригласил" };
+        let invite_state = match invite.state.as_str() {
+            "accepted" => "Принято",
+            "declined" => "Отклонено",
+            _ => "Ожидает ответа",
+        };
+        let controls = if invite.incoming && invite.state == "pending" {
+            row![
+                quiet_button("Принять", Message::SocialInviteActionFinished(SocialInviteAction::Accept(invite.id.clone()), Ok(()))),
+                quiet_button("Отклонить", Message::SocialInviteActionFinished(SocialInviteAction::Decline(invite.id.clone()), Ok(()))),
+            ].spacing(6)
+        } else if !invite.incoming && invite.state == "pending" {
+            row![quiet_button("Отозвать", Message::SocialInviteActionFinished(SocialInviteAction::Revoke(invite.id.clone()), Ok(())))]
+        } else {
+            row![text(invite_state).size(8).color(MUTED)]
+        };
+        invites = invites.push(container(
+            row![
+                column![
+                    text(format!("{direction}: {} · @{}", other.display_name, other.username)).size(9).color(TEXT),
+                    text(format!("{} · Minecraft {}", invite.instance_label, invite.game_version)).size(8).color(MUTED),
+                    text(invite_state).size(8).color(CYAN),
+                ].spacing(3),
+                Space::new().width(Length::Fill),
+                controls,
+            ].align_y(Alignment::Center),
+        ).padding(9).width(Length::Fill).style(|_| glass_style(PANEL_LIGHT, EDGE)));
+    }
+    if app.social_invites.is_empty() {
+        invites = invites.push(text("Приглашений пока нет.").size(9).color(MUTED));
+    }
+
+    let note = text("Важно: сейчас приглашения доставляются через Social API. Само подключение к миру и зашифрованный P2P-туннель ещё не включены.")
+        .size(8).color(SUBTLE);
+
+    let notice: Element<'_, Message> = if let Some(notice) = app.notice.as_ref() {
+        container(text(notice.clone()).size(9).color(CYAN))
+            .padding(9).width(Length::Fill).style(|_| glass_style(CYAN_DARK, EDGE_BRIGHT)).into()
+    } else {
+        Space::new().height(0).into()
+    };
+
+    column![
+        header,
+        presence,
+        search,
+        search_results,
+        requests,
+        friends,
+        invites,
+        note,
+        notice,
+    ].spacing(12).width(Length::Fill).into()
 }
 
 fn home_page(app: &App) -> Element<'_, Message> {
