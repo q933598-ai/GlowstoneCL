@@ -3762,7 +3762,7 @@ fn social_page(app: &App) -> Element<'_, Message> {
                         text("Сервер друзей").size(9).color(MUTED),
                         text_input("https://адрес-сервера", &app.social_server_input)
                             .on_input(Message::SocialServerChanged).padding(10).size(10),
-                        text("Отдельная регистрация и пароль не нужны. Внутренний ключ профиля создаётся автоматически и хранится в системном хранилище.")
+                        text("Отдельная регистрация и пароль не нужны. Ключ Ed25519 создаётся автоматически и хранится в системном хранилище.")
                             .size(8).color(SUBTLE),
                         primary_button(
                             if app.social_busy { "Подключение…" } else { "Подключить профиль" },
