@@ -115,9 +115,11 @@ pub enum Message {
     SocialSearchLoaded(Result<Vec<social::SocialUser>, String>),
     SocialSendRequest(String),
     SocialRequestSent(Result<social::SocialFriendRequest, String>),
+    SocialRunAction(SocialAction),
     SocialActionFinished(SocialAction, Result<(), String>),
     SocialInviteFriend(String),
     SocialInviteCreated(Result<social::SocialInvite, String>),
+    SocialRunInviteAction(SocialInviteAction),
     SocialInviteActionFinished(SocialInviteAction, Result<(), String>),
     SocialSetStatus(String),
     SocialSetVisibility(String),
@@ -125,7 +127,7 @@ pub enum Message {
     SocialHeartbeat,
     SocialHeartbeatFinished(Result<(), String>),
     SocialLogout,
-    SocialLogoutFinished(Result<(), String>),
+    SocialLogoutFinished((String, String)),
     SelectPlatform(PlatformChoice),
     SelectClient(ClientDistribution),
     SelectLoader(LoaderKind),
@@ -2834,6 +2836,11 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 Err(error) => app.notice = Some(error),
             }
         }
+        Message::SocialRunAction(action) => {
+            if let Some(client) = app.social_client.clone() {
+                return social_action_task(client, action);
+            }
+        }
         Message::SocialActionFinished(action, result) => {
             match result {
                 Ok(()) => {
@@ -2874,6 +2881,11 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             }
             if let Some(client) = app.social_client.clone() {
                 return iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded);
+            }
+        }
+        Message::SocialRunInviteAction(action) => {
+            if let Some(client) = app.social_client.clone() {
+                return social_invite_action_task(client, action);
             }
         }
         Message::SocialInviteActionFinished(action, result) => {
@@ -3792,11 +3804,9 @@ fn social_page(app: &App) -> Element<'_, Message> {
             text(format!("{}", app.social_requests.len())).size(9).color(MUTED),
         ].align_y(Alignment::Center),
     ].spacing(8);
-    let mut incoming_count = 0usize;
     for request in &app.social_requests {
         let incoming = request.incoming;
         let other = if incoming { &request.from } else { &request.to };
-        if incoming { incoming_count += 1; }
         let name = format!("{} · @{}", other.display_name, other.username);
         let row_content = if incoming {
             row![
@@ -3805,12 +3815,8 @@ fn social_page(app: &App) -> Element<'_, Message> {
                     text("Хочет добавить тебя в друзья").size(8).color(MUTED),
                 ].spacing(3),
                 Space::new().width(Length::Fill),
-                quiet_button("Принять", Message::SocialActionFinished(
-                    SocialAction::AcceptRequest(request.id.clone()), Ok(())
-                )),
-                quiet_button("Отклонить", Message::SocialActionFinished(
-                    SocialAction::RejectRequest(request.id.clone()), Ok(())
-                )),
+                quiet_button("Принять", Message::SocialRunAction(SocialAction::AcceptRequest(request.id.clone()))),
+                quiet_button("Отклонить", Message::SocialRunAction(SocialAction::RejectRequest(request.id.clone()))),
             ].spacing(6).align_y(Alignment::Center)
         } else {
             row![
@@ -3863,8 +3869,8 @@ fn social_page(app: &App) -> Element<'_, Message> {
                 ].spacing(3),
                 Space::new().width(Length::Fill),
                 quiet_button("Пригласить", Message::SocialInviteFriend(user_id.clone())),
-                quiet_button("Блок", Message::SocialActionFinished(SocialAction::BlockUser(user_id.clone()), Ok(()))),
-                quiet_button("Удалить", Message::SocialActionFinished(SocialAction::RemoveFriend(user_id), Ok(()))),
+                quiet_button("Блок", Message::SocialRunAction(SocialAction::BlockUser(user_id.clone()))),
+                quiet_button("Удалить", Message::SocialRunAction(SocialAction::RemoveFriend(user_id))),
             ].spacing(7).align_y(Alignment::Center),
         ).padding(9).width(Length::Fill).style(|_| glass_style(PANEL_LIGHT, EDGE)));
     }
@@ -3889,11 +3895,11 @@ fn social_page(app: &App) -> Element<'_, Message> {
         };
         let controls = if invite.incoming && invite.state == "pending" {
             row![
-                quiet_button("Принять", Message::SocialInviteActionFinished(SocialInviteAction::Accept(invite.id.clone()), Ok(()))),
-                quiet_button("Отклонить", Message::SocialInviteActionFinished(SocialInviteAction::Decline(invite.id.clone()), Ok(()))),
+                quiet_button("Принять", Message::SocialRunInviteAction(SocialInviteAction::Accept(invite.id.clone()))),
+                quiet_button("Отклонить", Message::SocialRunInviteAction(SocialInviteAction::Decline(invite.id.clone()))),
             ].spacing(6)
         } else if !invite.incoming && invite.state == "pending" {
-            row![quiet_button("Отозвать", Message::SocialInviteActionFinished(SocialInviteAction::Revoke(invite.id.clone()), Ok(())))]
+            row![quiet_button("Отозвать", Message::SocialRunInviteAction(SocialInviteAction::Revoke(invite.id.clone())))]
         } else {
             row![text(invite_state).size(8).color(MUTED)]
         };
