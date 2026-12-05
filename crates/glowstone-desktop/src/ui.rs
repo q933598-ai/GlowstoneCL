@@ -2839,8 +2839,8 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 return iced::Task::none();
             };
             let query = app.social_search_query.trim().to_owned();
-            if query.len() < 2 {
-                app.notice = Some("Введи минимум 2 символа кода друга.".to_owned());
+            if query.len() != 16 {
+                app.notice = Some("Вставь полный 16-символьный код друга.".to_owned());
                 return iced::Task::none();
             }
             app.social_busy = true;
