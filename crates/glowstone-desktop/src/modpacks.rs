@@ -464,14 +464,19 @@ mod tests {
     fn rejects_preexisting_symlink_escape_in_profile() {
         use std::os::unix::fs::symlink;
 
-        let temporary = tempfile::tempdir().unwrap();
-        let root = temporary.path().join("instance");
-        let outside = temporary.path().join("outside");
+        let temporary = std::env::temp_dir().join(format!(
+            "glowstone-pack-symlink-test-{}",
+            uuid::Uuid::new_v4(),
+        ));
+        let root = temporary.join("instance");
+        let outside = temporary.join("outside");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::create_dir_all(&outside).unwrap();
         symlink(&outside, root.join("escape")).unwrap();
 
-        assert!(confined_target_path(&root, Path::new("escape/payload.jar")).is_err());
+        let result = confined_target_path(&root, Path::new("escape/payload.jar"));
+        std::fs::remove_dir_all(&temporary).unwrap();
+        assert!(result.is_err());
     }
 
     #[test]
