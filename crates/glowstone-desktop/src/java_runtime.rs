@@ -211,24 +211,16 @@ fn safe_version_id(value: &str) -> bool {
 fn legacy_java_major(version: &str) -> u64 {
     if version.starts_with("1.17") {
         16
-    } else if version.starts_with("1.18")
-        || version.starts_with("1.19")
-        || version.starts_with("1.20.1")
-        || version.starts_with("1.20.2")
-        || version.starts_with("1.20.3")
-        || version.starts_with("1.20.4")
-        || version.starts_with("1.21")
-        || version.starts_with("1.22")
-    {
-        if version.starts_with("1.20.5")
-            || version.starts_with("1.20.6")
-            || version.starts_with("1.21")
-            || version.starts_with("1.22")
-        {
+    } else if version.starts_with("1.18") || version.starts_with("1.19") {
+        17
+    } else if let Some(patch) = version.strip_prefix("1.20.") {
+        if patch.split(['-', '+']).next().and_then(|value| value.parse::<u32>().ok()).is_some_and(|patch| patch >= 5) {
             21
         } else {
             17
         }
+    } else if version.starts_with("1.21") || version.starts_with("1.22") {
+        21
     } else if version.starts_with("26.") {
         25
     } else {
@@ -700,8 +692,6 @@ fn create_internal_symlink(
 ) -> Result<(), String> {
     let normalized = safe_symlink_target(relative, raw_target)?;
     let link_path = confined_target(root, relative)?;
-    let target_path = root.join(normalized);
-
     if link_path.exists() || fs::symlink_metadata(&link_path).is_ok() {
         return Err("Архив Java содержит повторяющийся путь.".to_owned());
     }
@@ -867,14 +857,15 @@ fn extract_zip(archive_path: &Path, destination: &Path) -> Result<(), String> {
             continue;
         }
 
-        if entry.size() > MAX_FILE_BYTES {
+        let entry_size = entry.size();
+        if entry_size > MAX_FILE_BYTES {
             return Err("Один из файлов Java runtime превышает лимит 1 GiB.".to_owned());
         }
         write_archive_file(
             destination,
             &relative,
             &mut entry,
-            entry.size(),
+            entry_size,
             mode,
             &mut total,
         )?;
