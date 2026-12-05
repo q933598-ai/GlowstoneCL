@@ -96,6 +96,14 @@ pub enum Message {
     CreateJavaPathChanged(String),
     PickCreateJava,
     CreateJavaPicked(Option<String>),
+    JavaRuntimeSourceChanged(store::JavaRuntimeSource),
+    JavaDefaultPathChanged(String),
+    PickDefaultJava,
+    DefaultJavaPicked(Option<String>),
+    JavaDefaultMemoryMinChanged(String),
+    JavaDefaultMemoryMaxChanged(String),
+    JavaDefaultJvmArgsChanged(String),
+    SaveJavaDefaults,
     InstanceVersionChanged(String),
     VersionQueryChanged(String),
     SetVersionFilter(VersionFilter, bool),
@@ -416,9 +424,13 @@ impl Default for App {
             instance_name: String::new(),
             instance_description: String::new(),
             instance_version: "stable".to_owned(),
-            create_memory_min: String::new(),
-            create_memory_max: String::new(),
-            create_java_path: String::new(),
+            create_memory_min: data.settings.java_default_memory_min.clone(),
+            create_memory_max: data.settings.java_default_memory_max.clone(),
+            create_java_path: if data.settings.java_runtime_source == store::JavaRuntimeSource::Custom {
+                data.settings.java_default_path.clone()
+            } else {
+                String::new()
+            },
             version_query: String::new(),
             show_release_versions: true,
             show_snapshot_versions: true,
@@ -1242,6 +1254,71 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 app.create_java_path = path;
             }
         }
+        Message::JavaRuntimeSourceChanged(source) => {
+            app.data.settings.java_runtime_source = source;
+            app.create_java_path = if source == store::JavaRuntimeSource::Custom {
+                app.data.settings.java_default_path.clone()
+            } else {
+                String::new()
+            };
+        }
+        Message::JavaDefaultPathChanged(value) => app.data.settings.java_default_path = value,
+        Message::PickDefaultJava => {
+            return iced::Task::perform(
+                async {
+                    rfd::AsyncFileDialog::new()
+                        .set_title("Выбери Java executable по умолчанию")
+                        .pick_file()
+                        .await
+                        .map(|file| file.path().to_string_lossy().into_owned())
+                },
+                Message::DefaultJavaPicked,
+            );
+        }
+        Message::DefaultJavaPicked(path) => {
+            if let Some(path) = path {
+                app.data.settings.java_default_path = path.clone();
+                app.create_java_path = path;
+            }
+        }
+        Message::JavaDefaultMemoryMinChanged(value) => app.data.settings.java_default_memory_min = value,
+        Message::JavaDefaultMemoryMaxChanged(value) => app.data.settings.java_default_memory_max = value,
+        Message::JavaDefaultJvmArgsChanged(value) => app.data.settings.java_default_jvm_args = value,
+        Message::SaveJavaDefaults => {
+            let settings = &app.data.settings;
+            if settings.java_runtime_source == store::JavaRuntimeSource::Custom
+                && settings.java_default_path.trim().is_empty()
+            {
+                app.notice = Some("Выбран собственный Java runtime, но путь к java не указан.".to_owned());
+                return iced::Task::none();
+            }
+            let validation = store::InstanceSettings {
+                memory_min: if settings.java_default_memory_min.trim().is_empty() {
+                    "1G".to_owned()
+                } else {
+                    settings.java_default_memory_min.trim().to_owned()
+                },
+                memory_max: if settings.java_default_memory_max.trim().is_empty() {
+                    "4G".to_owned()
+                } else {
+                    settings.java_default_memory_max.trim().to_owned()
+                },
+                java_path: if settings.java_runtime_source == store::JavaRuntimeSource::Custom {
+                    settings.java_default_path.trim().to_owned()
+                } else {
+                    String::new()
+                },
+                jvm_args: settings.java_default_jvm_args.clone(),
+                ..store::InstanceSettings::default()
+            };
+            if let Err(error) = validation.validate() {
+                app.notice = Some(error);
+                return iced::Task::none();
+            }
+            app.notice = store::save(&app.data).err()
+                .map(|error| format!("Не удалось сохранить Java settings: {error}"))
+                .or_else(|| Some("Общие настройки Java сохранены. Новые сборки будут использовать эти значения; существующие сборки не изменены.".to_owned()));
+        }
         Message::InstanceVersionChanged(value) => app.instance_version = value,
         Message::VersionQueryChanged(value) => app.version_query = value,
         Message::SetVersionFilter(filter, enabled) => {
@@ -1308,10 +1385,38 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             } else {
                 ("2G", "6G")
             };
+            let global_min = app.data.settings.java_default_memory_min.trim();
+            let global_max = app.data.settings.java_default_memory_max.trim();
+            let java_path = if app.create_java_path.trim().is_empty()
+                && app.data.settings.java_runtime_source == store::JavaRuntimeSource::Custom
+            {
+                app.data.settings.java_default_path.trim().to_owned()
+            } else {
+                app.create_java_path.trim().to_owned()
+            };
+            if app.data.settings.java_runtime_source == store::JavaRuntimeSource::Custom
+                && java_path.is_empty()
+            {
+                app.notice = Some("Для пользовательского Java runtime выбери путь к java в настройках или в форме сборки.".to_owned());
+                return iced::Task::none();
+            }
             let settings = store::InstanceSettings {
-                memory_min: if app.create_memory_min.trim().is_empty() { automatic_min.to_owned() } else { app.create_memory_min.trim().to_owned() },
-                memory_max: if app.create_memory_max.trim().is_empty() { automatic_max.to_owned() } else { app.create_memory_max.trim().to_owned() },
-                java_path: app.create_java_path.trim().to_owned(),
+                memory_min: if !app.create_memory_min.trim().is_empty() {
+                    app.create_memory_min.trim().to_owned()
+                } else if !global_min.is_empty() {
+                    global_min.to_owned()
+                } else {
+                    automatic_min.to_owned()
+                },
+                memory_max: if !app.create_memory_max.trim().is_empty() {
+                    app.create_memory_max.trim().to_owned()
+                } else if !global_max.is_empty() {
+                    global_max.to_owned()
+                } else {
+                    automatic_max.to_owned()
+                },
+                java_path,
+                jvm_args: app.data.settings.java_default_jvm_args.clone(),
                 ..store::InstanceSettings::default()
             };
 
@@ -1353,9 +1458,13 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                         Ok(()) => {
                             app.instance_name.clear();
                             app.instance_description.clear();
-                            app.create_java_path.clear();
-                            app.create_memory_min.clear();
-                            app.create_memory_max.clear();
+                            app.create_java_path = if app.data.settings.java_runtime_source == store::JavaRuntimeSource::Custom {
+                                app.data.settings.java_default_path.clone()
+                            } else {
+                                String::new()
+                            };
+                            app.create_memory_min = app.data.settings.java_default_memory_min.clone();
+                            app.create_memory_max = app.data.settings.java_default_memory_max.clone();
                             app.show_instance_creator = false;
                             app.notice = Some("Сборка создана и сохранена.".into());
                         }
@@ -5827,6 +5936,7 @@ fn settings_page(app: &App) -> Element<'_, Message> {
         settings_card("LINUX DISPLAY", "Нативный Wayland и X11", "GlowstoneCL поддерживает оба backend. В Wayland-сессии можно запускать приложение напрямую через Wayland без XWayland."),
         settings_card("ХРАНЕНИЕ", "Профили и сборки", data_path),
         settings_card("БЕЗОПАСНОСТЬ", "Microsoft refresh token", "Токены сохраняются через системное хранилище паролей. Если Secret Service недоступен, приложение покажет предупреждение."),
+        java_preferences(app),
         background_preferences(app),
         preference_panel(
             "ПРОИЗВОДИТЕЛЬНОСТЬ И ИНТЕРФЕЙС",
@@ -5930,6 +6040,58 @@ fn settings_page(app: &App) -> Element<'_, Message> {
     ]
     .spacing(12)
     .into()
+}
+
+fn java_preferences(app: &App) -> Element<'_, Message> {
+    let source = app.data.settings.java_runtime_source;
+    preference_panel(
+        "JAVA RUNTIME",
+        "Общие значения применяются только к новым Java-сборкам. В настройках конкретной сборки их можно переопределить отдельно.",
+        column![
+            row![
+                choice_button(
+                    "Официальный runtime Mojang",
+                    source == store::JavaRuntimeSource::Mojang,
+                    Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Mojang),
+                ),
+                choice_button(
+                    "Собственная Java",
+                    source == store::JavaRuntimeSource::Custom,
+                    Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Custom),
+                ),
+            ].spacing(7),
+            text("Mojang runtime автоматически подбирается CrustCore по версии Minecraft и загружается из официального runtime-потока Mojang. Собственная Java использует выбранный локальный executable.")
+                .size(8).color(MUTED),
+            row![
+                text_input("Путь к java (например /usr/lib/jvm/.../bin/java)", &app.data.settings.java_default_path)
+                    .on_input(Message::JavaDefaultPathChanged)
+                    .padding(9).size(9).width(Length::Fill),
+                quiet_button("Обзор", Message::PickDefaultJava),
+            ].spacing(8),
+            text("ПАМЯТЬ ДЛЯ НОВЫХ СБОРОК · ПУСТО = АВТОПОДБОР ПО ЗАГРУЗЧИКУ")
+                .size(8).color(CYAN),
+            row![
+                column![
+                    text("Минимум").size(8).color(SUBTLE),
+                    text_input("Авто", &app.data.settings.java_default_memory_min)
+                        .on_input(Message::JavaDefaultMemoryMinChanged).padding(9).size(9),
+                ].spacing(4).width(Length::Fill),
+                column![
+                    text("Максимум").size(8).color(SUBTLE),
+                    text_input("Авто", &app.data.settings.java_default_memory_max)
+                        .on_input(Message::JavaDefaultMemoryMaxChanged).padding(9).size(9),
+                ].spacing(4).width(Length::Fill),
+            ].spacing(8),
+            text("ОБЩИЕ JVM ARGUMENTS · РАЗДЕЛЯЙ АРГУМЕНТЫ ТОЧКОЙ С ЗАПЯТОЙ")
+                .size(8).color(CYAN),
+            text_input("-XX:+UseG1GC; -XX:+AlwaysPreTouch", &app.data.settings.java_default_jvm_args)
+                .on_input(Message::JavaDefaultJvmArgsChanged).padding(9).size(9).width(Length::Fill),
+            row![
+                Space::new().width(Length::Fill),
+                primary_button("Сохранить настройки Java", Message::SaveJavaDefaults),
+            ].align_y(Alignment::Center),
+        ].spacing(8).into(),
+    )
 }
 
 fn settings_card(
