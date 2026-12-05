@@ -88,6 +88,20 @@ unrelated user mods are not changed.
 The workflow publishes a moving **development prerelease** named `glowstone-dev`
 after successful branch builds. This is a test channel, not a stable public release.
 
+## Alternative Java runtime providers
+
+The global Java runtime setting supports:
+
+- **Mojang** — CrustCore selects the Java runtime from Mojang version metadata and uses its built-in Azul Zulu fallback when Mojang does not publish a matching runtime.
+- **Eclipse Temurin (Adoptium)**, **Azul Zulu**, **Amazon Corretto**, **BellSoft Liberica** and **Microsoft Build of OpenJDK** — packages are discovered from the Foojay Disco API.
+- **Custom** — a local Java executable selected by the user.
+
+For an alternative provider, GlowstoneCL reads `javaVersion.majorVersion` from the exact Minecraft version metadata, then requests a matching GA JDK package for the current operating system and CPU architecture. It downloads the provider's direct HTTPS URL, requires the SHA-256 checksum supplied by Foojay, verifies the archive before extraction, and caches the result under the launcher data directory in `java-runtimes/<distribution>/java-<major>/`.
+
+The selected executable is passed to CrustCore as `java.path`, so the same runtime is also used when Forge or NeoForge needs Java during loader installation. A Java executable configured in an individual instance takes priority over the global provider. RAM and JVM defaults are copied into new instances; changing the provider affects instances that do not have their own Java path.
+
+The launcher currently installs JDK archives rather than JRE-only packages. This keeps the Java compiler and tools available for mod-loader installers while still providing the JVM required to run Minecraft. Installed runtimes are reused from the local cache; runtime update management is separate future work.
+
 ## Remaining work
 
 - Add runtime bridges for rendering and input across other Minecraft generations.
