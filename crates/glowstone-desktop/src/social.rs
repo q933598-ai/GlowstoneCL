@@ -352,6 +352,7 @@ fn normalize_server_url(input: &str) -> Result<String, String> {
         return Err("Не помещай логин и пароль внутрь адреса сервера.".to_owned());
     }
     let local_host = url.host_str().is_some_and(|host| {
+        let host = host.trim_start_matches('[').trim_end_matches(']');
         host.eq_ignore_ascii_case("localhost")
             || host.parse::<std::net::IpAddr>().is_ok_and(|address| address.is_loopback())
     });
