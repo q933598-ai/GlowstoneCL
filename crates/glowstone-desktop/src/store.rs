@@ -135,6 +135,9 @@ pub struct AppSettings {
     /// Non-secret account label; bearer tokens live in the OS credential store.
     pub social_username: String,
     pub social_display_name: String,
+    /// Last chosen online state and presence privacy.
+    pub social_presence_status: String,
+    pub social_presence_visibility: String,
 }
 
 impl Default for AppSettings {
@@ -160,6 +163,8 @@ impl Default for AppSettings {
             social_server_url: String::new(),
             social_username: String::new(),
             social_display_name: String::new(),
+            social_presence_status: "online".to_owned(),
+            social_presence_visibility: "friends".to_owned(),
         }
     }
 }
