@@ -6061,53 +6061,120 @@ fn settings_page(app: &App) -> Element<'_, Message> {
 
 fn java_preferences(app: &App) -> Element<'_, Message> {
     let source = app.data.settings.java_runtime_source;
+    let custom_java_path: Element<'_, Message> = if source == store::JavaRuntimeSource::Custom {
+        row![
+            text_input(
+                "Путь к java (например /usr/lib/jvm/.../bin/java)",
+                &app.data.settings.java_default_path,
+            )
+            .on_input(Message::JavaDefaultPathChanged)
+            .padding(9)
+            .size(9)
+            .width(Length::Fill),
+            quiet_button("Обзор", Message::PickDefaultJava),
+        ]
+        .spacing(8)
+        .into()
+    } else {
+        text("Локальная Java не выбрана. При необходимости путь можно задать отдельно в настройках конкретной сборки.")
+            .size(8)
+            .color(MUTED)
+            .into()
+    };
+
     preference_panel(
         "JAVA RUNTIME",
-        "Общие значения применяются только к новым Java-сборкам. В настройках конкретной сборки их можно переопределить отдельно.",
+        "Источник Java применяется ко всем сборкам без собственного пути. RAM и JVM defaults копируются в новые сборки; существующие сборки можно настроить отдельно.",
         column![
+            text("ВЫБЕРИ ПОСТАВЩИКА JAVA").size(8).color(CYAN),
             row![
                 choice_button(
-                    "Официальный runtime Mojang",
+                    "Mojang + Azul fallback",
                     source == store::JavaRuntimeSource::Mojang,
                     Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Mojang),
                 ),
                 choice_button(
-                    "Собственная Java",
-                    source == store::JavaRuntimeSource::Custom,
-                    Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Custom),
+                    "Temurin / Adoptium",
+                    source == store::JavaRuntimeSource::Temurin,
+                    Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Temurin),
                 ),
-            ].spacing(7),
-            text("Mojang runtime автоматически подбирается CrustCore по версии Minecraft и загружается из официального runtime-потока Mojang. Собственная Java использует выбранный локальный executable.")
-                .size(8).color(MUTED),
+                choice_button(
+                    "Azul Zulu",
+                    source == store::JavaRuntimeSource::Zulu,
+                    Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Zulu),
+                ),
+            ]
+            .spacing(7),
             row![
-                text_input("Путь к java (например /usr/lib/jvm/.../bin/java)", &app.data.settings.java_default_path)
-                    .on_input(Message::JavaDefaultPathChanged)
-                    .padding(9).size(9).width(Length::Fill),
-                quiet_button("Обзор", Message::PickDefaultJava),
-            ].spacing(8),
+                choice_button(
+                    "Amazon Corretto",
+                    source == store::JavaRuntimeSource::Corretto,
+                    Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Corretto),
+                ),
+                choice_button(
+                    "BellSoft Liberica",
+                    source == store::JavaRuntimeSource::Liberica,
+                    Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Liberica),
+                ),
+                choice_button(
+                    "Microsoft OpenJDK",
+                    source == store::JavaRuntimeSource::Microsoft,
+                    Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Microsoft),
+                ),
+            ]
+            .spacing(7),
+            choice_button(
+                "Собственная Java",
+                source == store::JavaRuntimeSource::Custom,
+                Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Custom),
+            ),
+            text("Temurin — сборка Eclipse Adoptium. Остальные поставщики загружаются через Foojay Disco API с выбором нужной версии Java и архитектуры. Архив проверяется по SHA-256 перед установкой в кеш GlowstoneCL.")
+                .size(8)
+                .color(MUTED),
+            custom_java_path,
             text("ПАМЯТЬ ДЛЯ НОВЫХ СБОРОК · ПУСТО = АВТОПОДБОР ПО ЗАГРУЗЧИКУ")
-                .size(8).color(CYAN),
+                .size(8)
+                .color(CYAN),
             row![
                 column![
                     text("Минимум").size(8).color(SUBTLE),
                     text_input("Авто", &app.data.settings.java_default_memory_min)
-                        .on_input(Message::JavaDefaultMemoryMinChanged).padding(9).size(9),
-                ].spacing(4).width(Length::Fill),
+                        .on_input(Message::JavaDefaultMemoryMinChanged)
+                        .padding(9)
+                        .size(9),
+                ]
+                .spacing(4)
+                .width(Length::Fill),
                 column![
                     text("Максимум").size(8).color(SUBTLE),
                     text_input("Авто", &app.data.settings.java_default_memory_max)
-                        .on_input(Message::JavaDefaultMemoryMaxChanged).padding(9).size(9),
-                ].spacing(4).width(Length::Fill),
-            ].spacing(8),
+                        .on_input(Message::JavaDefaultMemoryMaxChanged)
+                        .padding(9)
+                        .size(9),
+                ]
+                .spacing(4)
+                .width(Length::Fill),
+            ]
+            .spacing(8),
             text("ОБЩИЕ JVM ARGUMENTS · РАЗДЕЛЯЙ АРГУМЕНТЫ ТОЧКОЙ С ЗАПЯТОЙ")
-                .size(8).color(CYAN),
-            text_input("-XX:+UseG1GC; -XX:+AlwaysPreTouch", &app.data.settings.java_default_jvm_args)
-                .on_input(Message::JavaDefaultJvmArgsChanged).padding(9).size(9).width(Length::Fill),
+                .size(8)
+                .color(CYAN),
+            text_input(
+                "-XX:+UseG1GC; -XX:+AlwaysPreTouch",
+                &app.data.settings.java_default_jvm_args,
+            )
+            .on_input(Message::JavaDefaultJvmArgsChanged)
+            .padding(9)
+            .size(9)
+            .width(Length::Fill),
             row![
                 Space::new().width(Length::Fill),
                 primary_button("Сохранить настройки Java", Message::SaveJavaDefaults),
-            ].align_y(Alignment::Center),
-        ].spacing(8).into(),
+            ]
+            .align_y(Alignment::Center),
+        ]
+        .spacing(8)
+        .into(),
     )
 }
 
