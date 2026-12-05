@@ -3,6 +3,7 @@
 mod auth;
 mod capes;
 mod game;
+mod java_runtime;
 mod horizon_mods;
 mod instance_tools;
 mod mods;
