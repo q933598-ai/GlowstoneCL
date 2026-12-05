@@ -1841,6 +1841,18 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                     store::remove_refresh_token(&account.id);
                 }
             }
+            let social_server = app.data.settings.social_server_url.clone();
+            if !social_server.is_empty() {
+                store::remove_social_credentials(&social_server, &id);
+            }
+            if app.social_profile_id.as_deref() == Some(id.as_str()) {
+                app.social_client = None;
+                app.social_user = None;
+                app.social_profile_id = None;
+                app.social_friends.clear();
+                app.social_requests.clear();
+                app.social_invites.clear();
+            }
             app.data.accounts.retain(|account| account.id != id);
             if app.data.settings.selected_account_id.as_deref() == Some(id.as_str()) {
                 app.data.settings.selected_account_id = None;
