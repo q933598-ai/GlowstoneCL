@@ -33,15 +33,9 @@ pub struct ModpackProject {
 
 #[derive(Debug, Clone, Deserialize)]
 struct ProjectVersion {
-    id: String,
     name: String,
-    version_number: String,
     #[serde(default)]
     version_type: String,
-    #[serde(default)]
-    game_versions: Vec<String>,
-    #[serde(default)]
-    loaders: Vec<String>,
     files: Vec<VersionFile>,
 }
 
@@ -202,23 +196,6 @@ fn public_https_url(raw: &str) -> Result<reqwest::Url, String> {
     Ok(url)
 }
 
-fn selected_version_dependency(version: &ProjectVersion) -> Result<(String, LoaderKind), String> {
-    let minecraft = version.game_versions.first().cloned()
-        .ok_or_else(|| "В версии модпака отсутствует список версий Minecraft.".to_owned())?;
-    let loader = if version.loaders.iter().any(|loader| loader == "fabric") {
-        LoaderKind::Fabric
-    } else if version.loaders.iter().any(|loader| loader == "neoforge") {
-        LoaderKind::NeoForge
-    } else if version.loaders.iter().any(|loader| loader == "forge") {
-        LoaderKind::Forge
-    } else if version.loaders.iter().any(|loader| loader == "quilt") {
-        LoaderKind::Quilt
-    } else {
-        return Err("Этот модпак не содержит поддерживаемый загрузчик Fabric, Forge, NeoForge или Quilt.".to_owned());
-    };
-    Ok((minecraft, loader))
-}
-
 fn loader_dependency_key(loader: LoaderKind) -> &'static str {
     match loader {
         LoaderKind::Fabric => "fabric-loader",
@@ -266,7 +243,7 @@ fn verify_hashes(bytes: &[u8], hashes: &Value) -> Result<(), String> {
 async fn download_mrpack(
     http: &reqwest::Client,
     project_id: &str,
- ) -> Result<(Vec<u8>, String, String, LoaderKind), String> {
+) -> Result<(Vec<u8>, String), String> {
     let versions_url = format!("{API}/project/{project_id}/version");
     let response = http.get(versions_url).send().await
         .map_err(|error| format!("Не удалось получить версии модпака: {error}"))?
@@ -284,7 +261,6 @@ async fn download_mrpack(
     });
     let version = candidates.into_iter().next()
         .ok_or_else(|| "Для этого проекта Modrinth не нашёл файл .mrpack.".to_owned())?;
-    let (minecraft, loader) = selected_version_dependency(&version)?;
     let file = version.files.iter()
         .find(|file| file.primary && file.filename.to_ascii_lowercase().ends_with(".mrpack"))
         .or_else(|| version.files.iter().find(|file| file.filename.to_ascii_lowercase().ends_with(".mrpack")))
@@ -298,12 +274,7 @@ async fn download_mrpack(
     if bytes.is_empty() {
         return Err("Архив модпака пустой или больше 256 MiB.".to_owned());
     }
-    Ok((
-        bytes.to_vec(),
-        minecraft,
-        version.name,
-        loader,
-    ))
+    Ok((bytes, version.name))
 }
 
 fn write_overrides(archive: &mut zip::ZipArchive<Cursor<Vec<u8>>>, destination: &Path) -> Result<(), String> {
@@ -488,13 +459,18 @@ mod tests {
     }
 
     #[test]
-    fn selects_java_loader_from_modrinth_version_metadata() {
-        let version: ProjectVersion = serde_json::from_str(
-            r#"{"id":"version","name":"Pack","version_number":"1.0","game_versions":["1.20.1"],"loaders":["fabric"],"files":[]}"#
-        ).unwrap();
+    fn selects_java_loader_from_mrpack_index_dependencies() {
+        let index = serde_json::json!({
+            "formatVersion": 1,
+            "game": "minecraft",
+            "dependencies": {
+                "minecraft": "1.21.1",
+                "fabric-loader": "0.16.10"
+            }
+        });
         assert_eq!(
-            selected_version_dependency(&version).unwrap(),
-            ("1.20.1".to_owned(), LoaderKind::Fabric),
+            archive_dependencies(&index).unwrap(),
+            ("1.21.1".to_owned(), LoaderKind::Fabric, "0.16.10".to_owned()),
         );
     }
 
@@ -509,20 +485,88 @@ mod tests {
     }
 }
 
-/// Installs the latest compatible .mrpack as a new Java instance. Any error moves the
-/// partially-created instance to the existing local trash mechanism.
-pub async fn install_project(project_id: String, project_name: String) -> Result<GameInstance, String> {
-    let http = http_client()?;
-    let (bytes, minecraft, version_name, loader) =
-        download_mrpack(&http, &project_id).await?;
-    let instance_name = {
-        let base = if project_name.trim().is_empty() { "Modpack" } else { project_name.trim() };
-        let title = format!("{base} · {version_name}");
-        title.chars().take(64).collect::<String>()
-    };
+fn read_pack_index(archive_bytes: &[u8]) -> Result<Value, String> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(archive_bytes.to_vec()))
+        .map_err(|error| format!("Файл не является корректным ZIP-архивом .mrpack: {error}"))?;
+    let index_file = archive.by_name("modrinth.index.json")
+        .map_err(|_| "В .mrpack отсутствует modrinth.index.json.".to_owned())?;
+    let mut bytes = Vec::new();
+    index_file.take(8 * 1024 * 1024 + 1).read_to_end(&mut bytes)
+        .map_err(|error| format!("Не удалось прочитать modrinth.index.json: {error}"))?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err("modrinth.index.json больше 8 MiB.".to_owned());
+    }
+    serde_json::from_slice(&bytes)
+        .map_err(|error| format!("modrinth.index.json повреждён: {error}"))
+}
+
+fn archive_dependencies(index_value: &Value) -> Result<(String, LoaderKind, String), String> {
+    if index_value["formatVersion"].as_u64() != Some(1)
+        || index_value["game"].as_str() != Some("minecraft")
+    {
+        return Err("Версия формата или целевая игра .mrpack не поддерживается.".to_owned());
+    }
+    let dependencies = index_value["dependencies"].as_object()
+        .ok_or_else(|| "В index.json отсутствует объект dependencies.".to_owned())?;
+    let minecraft = dependencies.get("minecraft").and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| "В index.json не указана версия Minecraft.".to_owned())?
+        .to_owned();
+
+    let supported = [
+        ("fabric-loader", LoaderKind::Fabric),
+        ("forge", LoaderKind::Forge),
+        ("neoforge", LoaderKind::NeoForge),
+        ("quilt-loader", LoaderKind::Quilt),
+    ];
+    let matches: Vec<_> = supported.iter()
+        .filter_map(|(key, loader)| {
+            dependencies.get(*key)
+                .and_then(Value::as_str)
+                .filter(|version| !version.trim().is_empty())
+                .map(|version| (*loader, version.to_owned()))
+        })
+        .collect();
+    if matches.len() != 1 {
+        return Err(if matches.is_empty() {
+            "В .mrpack не найден поддерживаемый загрузчик Fabric, Forge, NeoForge или Quilt.".to_owned()
+        } else {
+            "В .mrpack указано несколько загрузчиков. GlowstoneCL не может безопасно выбрать один.".to_owned()
+        });
+    }
+    let (loader, loader_version) = matches.into_iter().next().unwrap();
+    Ok((minecraft, loader, loader_version))
+}
+
+/// Installs an archive's client files and overrides into a newly-created isolated Java profile.
+async fn install_archive(
+    http: &reqwest::Client,
+    archive_bytes: Vec<u8>,
+    fallback_name: String,
+    source_project_id: Option<String>,
+    source_version: Option<String>,
+) -> Result<GameInstance, String> {
+    if archive_bytes.is_empty() || archive_bytes.len() > MAX_PACK_ARCHIVE {
+        return Err("Архив .mrpack пустой или превышает 256 MiB.".to_owned());
+    }
+    let index = read_pack_index(&archive_bytes)?;
+    let (minecraft, loader, loader_version_from_index) = archive_dependencies(&index)?;
+    let pack_name = index["name"].as_str()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| fallback_name.trim());
+    let version_name = index["versionId"].as_str()
+        .map(str::trim)
+        .filter(|version| !version.is_empty())
+        .or(source_version.as_deref())
+        .unwrap_or("Imported");
+    let instance_name = format!("{pack_name} · {version_name}")
+        .chars().take(64).collect::<String>();
+    let description = index["summary"].as_str().unwrap_or_default().to_owned();
+
     let mut instance = store::create_instance(
         instance_name,
-        String::new(),
+        description,
         minecraft,
         GamePlatform::Java,
         loader,
@@ -536,25 +580,40 @@ pub async fn install_project(project_id: String, project_name: String) -> Result
     };
 
     let result = async {
-        let (installed, loader_version) = install_index_files(
-            &http, &bytes, &game_directory, &instance.game_version, loader,
+        let (installed, parsed_loader_version) = install_index_files(
+            http, &archive_bytes, &game_directory, &instance.game_version, loader,
         ).await?;
         if installed == 0 {
             return Err("В этом модпаке нет клиентских файлов для установки.".to_owned());
         }
+        if parsed_loader_version != loader_version_from_index {
+            return Err("Версия загрузчика в modrinth.index.json изменилась во время импорта.".to_owned());
+        }
 
-        instance.loader_version = Some(loader_version.clone());
+        instance.loader_version = Some(parsed_loader_version.clone());
         store::save_instance_metadata(&instance)?;
 
-        let pack_manifest = serde_json::json!({
-            "source": "modrinth",
-            "project_id": project_id,
-            "version": version_name,
-            "minecraft": instance.game_version,
-            "loader": format!("{loader:?}"),
-            "loader_version": loader_version,
-            "installed_files": installed,
-        });
+        let pack_manifest = if let Some(project_id) = source_project_id.as_deref() {
+            serde_json::json!({
+                "source": "modrinth",
+                "project_id": project_id,
+                "version": version_name,
+                "minecraft": instance.game_version,
+                "loader": format!("{loader:?}"),
+                "loader_version": parsed_loader_version,
+                "installed_files": installed,
+            })
+        } else {
+            serde_json::json!({
+                "source": "local_mrpack",
+                "archive_name": fallback_name,
+                "version": version_name,
+                "minecraft": instance.game_version,
+                "loader": format!("{loader:?}"),
+                "loader_version": parsed_loader_version,
+                "installed_files": installed,
+            })
+        };
         tokio::fs::write(
             game_directory.join("modpack.json"),
             serde_json::to_vec_pretty(&pack_manifest).map_err(|error| error.to_string())?,
@@ -567,4 +626,35 @@ pub async fn install_project(project_id: String, project_name: String) -> Result
         return Err(error);
     }
     Ok(instance)
+}
+
+/// Imports a local Modrinth .mrpack file without requiring it to be published online.
+pub async fn install_file(path: PathBuf) -> Result<GameInstance, String> {
+    let extension = path.extension().and_then(|value| value.to_str()).unwrap_or_default();
+    if !extension.eq_ignore_ascii_case("mrpack") {
+        return Err("Нужно выбрать файл с расширением .mrpack.".to_owned());
+    }
+    let metadata = tokio::fs::metadata(&path).await
+        .map_err(|error| format!("Не удалось открыть выбранный .mrpack: {error}"))?;
+    if !metadata.is_file() {
+        return Err("Выбранный путь не является файлом .mrpack.".to_owned());
+    }
+    if metadata.len() == 0 || metadata.len() > MAX_PACK_ARCHIVE as u64 {
+        return Err("Архив .mrpack пустой или превышает 256 MiB.".to_owned());
+    }
+    let archive_bytes = tokio::fs::read(&path).await
+        .map_err(|error| format!("Не удалось прочитать .mrpack: {error}"))?;
+    let fallback_name = path.file_stem()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| "Imported Modpack".to_owned());
+    let http = http_client()?;
+    install_archive(&http, archive_bytes, fallback_name, None, None).await
+}
+
+/// Installs the latest .mrpack version from a Modrinth project as a new Java instance.
+pub async fn install_project(project_id: String, project_name: String) -> Result<GameInstance, String> {
+    let http = http_client()?;
+    let (bytes, version_name) = download_mrpack(&http, &project_id).await?;
+    install_archive(&http, bytes, project_name, Some(project_id), Some(version_name)).await
 }
