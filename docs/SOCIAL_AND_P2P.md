@@ -1,18 +1,16 @@
 # Glowstone Social and Peer-to-Peer Multiplayer
 
-Status: Social now follows the selected Minecraft profile in the desktop UI. The service identity is created automatically in the background; the user does not create a Glowstone ID or choose a Social password. Friend lists, presence and invite notifications are implemented. Actual peer-to-peer transport and Minecraft world tunnelling are not implemented yet.
+Status: Social now follows the selected Minecraft profile in the desktop UI. Each local profile automatically receives an Ed25519 identity; users do not create a Glowstone ID or choose a Social password. Friend lists, presence and invite notifications are implemented. Actual peer-to-peer transport and Minecraft world tunnelling are not implemented yet.
 
 ## Profile-bound Social
 
 - The Social page uses the account selected in GlowstoneCL (Microsoft or Offline).
-- On first connection, the launcher creates a random internal service credential and stores it in the operating-system credential store, scoped to the local Minecraft profile and Social server.
-- No Microsoft password, access token or refresh token is sent to the Social service.
-- The Minecraft profile name is the display name. The generated short code is a friend code used to find/add that profile; users never register or manage a separate Glowstone account.
-- The credentials are local to this installation. A second computer currently creates a separate Social profile; profile migration/export is a future task.
-- Offline names and UUIDs are not verified by Mojang. The friend code identifies the generated Social profile, not proof of ownership of an official Minecraft account.
+- On first connection, the launcher creates an Ed25519 keypair scoped to the local Minecraft profile and Social server.
+- The private key is stored in the operating-system credential store. The server sees only the public key and a one-time challenge signature; no password, Microsoft password, access token or refresh token is sent to the Social service.
+- The server derives a short friend code from the public key. The Minecraft profile name is used as the display name. Users never register or manage a separate Glowstone account.
+- The private key is local to this installation. A second computer currently creates a separate Social identity; key migration/export is a future task.
+- Offline names and UUIDs are not verified by Mojang. The friend code identifies the cryptographic Social identity, not proof of ownership of an official Minecraft account.
 - Until a public service endpoint is deployed, the Social server URL must be configured once in the Social page. Remote endpoints require HTTPS; HTTP is allowed only for localhost development.
-
-The current server API internally provisions a service user using an opaque randomly generated credential. That implementation detail is not exposed as a second login flow in GlowstoneCL.
 
 ## Running the server
 
@@ -25,7 +23,7 @@ The Compose file binds the service to host loopback on port 8080. Place Caddy/ng
 
 ## Current Social features
 
-- Automatic profile connection and credential persistence in the OS credential store.
+- Automatic profile connection with Ed25519 challenge-response authentication.
 - Friend search by generated friend code, friend requests, accept/reject, removal and blocking.
 - Online, busy and invisible states; activity and optional game/version/instance labels.
 - Short-lived presence heartbeats; stale presence expires automatically.
@@ -55,8 +53,8 @@ Before joining, compare Minecraft version, loader, client distribution and a can
 ## Security and production readiness
 
 - Always use TLS for remote API traffic; the service's Docker port is exposed only on host loopback by default.
-- Never send Microsoft credentials or tokens to Glowstone Social.
-- Internal per-profile credentials are random and stored in the local OS credential store, not state.json.
+- The private Ed25519 key never leaves the local OS credential store. The server stores public keys and hashed bearer-session tokens.
+- No Microsoft credentials, Minecraft access tokens or refresh tokens are sent to Glowstone Social.
 - Friend and invite endpoints validate the authenticated owner; blocks remove existing relationships and requests.
 - Presence is friends-only or hidden, never exposes IP addresses, world names or mod lists.
-- This is not yet a public-service launch checklist. Add deployment-level rate limiting, abuse protection, recovery and moderation/report flows, backups/restore tests and an independent security review before a public launch.
+- This is not yet a public-service launch checklist. Add deployment-level rate limiting, challenge abuse controls, recovery/migration, moderation/report workflows, backups/restore tests and an independent security review before a public launch.
