@@ -327,7 +327,7 @@ pub fn installed(instance_id: &str) -> Result<Vec<InstalledMod>, String> {
 }
 
 /// Scans the actual mods directory instead of relying only on GlowstoneCL's
-/// Modrinth/CurseForge manifests, so manually added and modpack JARs are visible.
+/// the Modrinth manifest, so manually added and modpack JARs are visible.
 pub fn local_files(instance_id: &str) -> Result<Vec<InstalledModFile>, String> {
     let directory = store::instance_directory(instance_id)?.join("mods");
     std::fs::create_dir_all(&directory)
@@ -341,11 +341,6 @@ pub fn local_files(instance_id: &str) -> Result<Vec<InstalledModFile>, String> {
     let managed_names: HashSet<String> = read_manifest(instance_id)?.mods
         .into_iter()
         .filter_map(|item| safe_filename(&item.file_name).map(str::to_owned))
-        .chain(
-            crate::curseforge::installed(instance_id).unwrap_or_default()
-                .into_iter()
-                .filter_map(|item| safe_filename(&item.file_name).map(str::to_owned))
-        )
         .collect();
 
     let mut result = Vec::new();
@@ -477,13 +472,6 @@ pub fn remove_file(instance_id: &str, file_name: &str) -> Result<(), String> {
         remove(instance_id, &item.project_id)?;
         return Ok(());
     }
-    if let Some(item) = crate::curseforge::installed(instance_id)?.into_iter()
-        .find(|item| item.file_name == file_name)
-    {
-        crate::curseforge::remove(instance_id, item.mod_id, item.file_id)?;
-        return Ok(());
-    }
-
     let path = store::instance_directory(instance_id)?.join("mods").join(file_name);
     let metadata = std::fs::symlink_metadata(&path)
         .map_err(|error| format!("Не удалось найти файл мода: {error}"))?;
