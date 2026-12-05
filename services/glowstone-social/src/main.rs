@@ -12,7 +12,7 @@ use argon2::{
 };
 use axum::{
     Json, Router,
-    extract::{Path as RoutePath, Query, State},
+    extract::{DefaultBodyLimit, Path as RoutePath, Query, State},
     http::{HeaderMap, StatusCode, header::AUTHORIZATION},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
@@ -821,6 +821,7 @@ fn initialize_database(path: &Path) -> Result<Connection, Box<dyn std::error::Er
 
 fn app() -> Router<AppState> {
     Router::new()
+        .layer(DefaultBodyLimit::max(32 * 1024))
         .route("/health", get(health))
         .route("/v1/auth/register", post(register))
         .route("/v1/auth/login", post(login))
