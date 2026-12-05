@@ -53,9 +53,36 @@ struct VersionFile {
     primary: bool,
 }
 
+async fn read_response_limited(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    if response.content_length().is_some_and(|size| size > max_bytes as u64) {
+        return Err(format!("{label} превышает допустимый размер."));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await
+        .map_err(|error| format!("Не удалось загрузить {label}: {error}"))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!("{label} превышает допустимый размер."));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 fn http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 || public_https_url(attempt.url().as_str()).is_err() {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }))
         .build()
         .map_err(|error| format!("Не удалось создать HTTP-клиент Modrinth: {error}"))
 }
@@ -235,13 +262,12 @@ async fn download_mrpack(
         .or_else(|| version.files.iter().find(|file| file.filename.to_ascii_lowercase().ends_with(".mrpack")))
         .ok_or_else(|| "У версии модпака отсутствует .mrpack.".to_owned())?;
     let url = public_https_url(&file.url)?;
-    let bytes = http.get(url).send().await
+    let response = http.get(url).send().await
         .map_err(|error| format!("Не удалось скачать .mrpack: {error}"))?
         .error_for_status()
-        .map_err(|error| format!("Ошибка скачивания .mrpack: {error}"))?
-        .bytes().await
-        .map_err(|error| format!("Не удалось прочитать .mrpack: {error}"))?;
-    if bytes.is_empty() || bytes.len() > MAX_PACK_ARCHIVE {
+        .map_err(|error| format!("Ошибка скачивания .mrpack: {error}"))?;
+    let bytes = read_response_limited(response, MAX_PACK_ARCHIVE, "архив .mrpack").await?;
+    if bytes.is_empty() {
         return Err("Архив модпака пустой или больше 256 MiB.".to_owned());
     }
     Ok((
@@ -375,11 +401,7 @@ async fn install_index_files(
             .map_err(|error| format!("Не удалось скачать {raw_path}: {error}"))?
             .error_for_status()
             .map_err(|error| format!("Ошибка загрузки {raw_path}: {error}"))?;
-        if response.content_length().is_some_and(|length| length > MAX_PACK_FILE as u64) {
-            return Err(format!("Загружаемый файл {raw_path} превышает 512 MiB."));
-        }
-        let bytes = response.bytes().await
-            .map_err(|error| format!("Не удалось прочитать {raw_path}: {error}"))?;
+        let bytes = read_response_limited(response, file_size as usize, raw_path).await?;
         if bytes.len() as u64 != file_size {
             return Err(format!("Размер {raw_path} не совпадает с index.json."));
         }
@@ -405,6 +427,15 @@ async fn install_index_files(
     write_overrides(&mut archive, game_directory)?;
     Ok((installed, loader_version))
 }
+
+
+    #[test]
+    fn rejects_local_and_non_https_download_urls() {
+        assert!(public_https_url("http://cdn.modrinth.com/file").is_err());
+        assert!(public_https_url("https://127.0.0.1/file").is_err());
+        assert!(public_https_url("https://localhost/file").is_err());
+        assert!(public_https_url("https://cdn.modrinth.com/file").is_ok());
+    }
 
 #[cfg(test)]
 mod tests {
