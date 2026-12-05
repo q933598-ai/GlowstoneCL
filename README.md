@@ -103,7 +103,7 @@ On Linux, application state and game files are stored under:
 
     ~/.local/share/GlowstoneCL/
 
-The `state.json` file contains instance metadata, local account profiles and the Microsoft public Client ID. Microsoft refresh tokens are stored separately through the platform credential store (Secret Service on Linux, Windows Credential Manager on Windows). Short-lived Minecraft access tokens are held in memory and are not written to `state.json`.
+The `state.json` file contains instance metadata, local account profiles and the Microsoft public Client ID. Microsoft refresh tokens are stored separately through the platform credential store (Secret Service on Linux, Windows Credential Manager on Windows). Short-lived Minecraft access tokens are held in memory and are not written to `state.json`. Glowstone Social bearer sessions are stored separately in the same OS credential store under their own service namespace; the Social password is never persisted by the launcher.
 
 Each instance has a separate game directory under `instances/<uuid>/`. Imported Modrinth modpacks retain their exact loader build pin in instance metadata. Recent launch history is stored separately in `recent-plays.json`; favourites remain part of `state.json`. Java, official Horizon and Horizon Offline use separate launch paths, caches and loader models.
 
