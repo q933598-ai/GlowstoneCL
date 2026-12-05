@@ -1,5 +1,6 @@
 //! Modrinth search and per-instance Java mod installation.
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use tokio::task::JoinSet;
 
@@ -87,9 +88,60 @@ fn loader_tag(instance: &GameInstance) -> Result<&'static str, String> {
     }
 }
 
+fn safe_https_redirect(url: &reqwest::Url) -> bool {
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local")
+        || host == "metadata.google.internal"
+    {
+        return false;
+    }
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return match ip {
+            IpAddr::V4(ip) => !ip.is_private() && !ip.is_loopback() && !ip.is_link_local()
+                && !ip.is_broadcast() && !ip.is_unspecified(),
+            IpAddr::V6(ip) => !ip.is_loopback() && !ip.is_unique_local()
+                && !ip.is_unicast_link_local() && !ip.is_unspecified(),
+        };
+    }
+    true
+}
+
+async fn read_response_limited(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    if response.content_length().is_some_and(|size| size > max_bytes as u64) {
+        return Err(format!("{label} превышает допустимый размер."));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await
+        .map_err(|error| format!("Не удалось загрузить {label}: {error}"))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!("{label} превышает допустимый размер."));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 || !safe_https_redirect(attempt.url()) {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }))
         .build()
         .map_err(|error| format!("Не удалось создать HTTP-клиент Modrinth: {error}"))
 }
@@ -223,11 +275,8 @@ async fn cache_remote_icon(
     }
     let url = allowed_icon_url(source, icon_url?)?;
     let response = http.get(url).send().await.ok()?.error_for_status().ok()?;
-    if response.content_length().is_some_and(|size| size > MAX_ICON_BYTES as u64) {
-        return None;
-    }
-    let bytes = response.bytes().await.ok()?;
-    if bytes.is_empty() || bytes.len() > MAX_ICON_BYTES || !looks_like_image(&bytes) {
+    let bytes = read_response_limited(response, MAX_ICON_BYTES, "иконка мода").await.ok()?;
+    if bytes.is_empty() || !looks_like_image(&bytes) {
         return None;
     }
     let parent = path.parent()?;
@@ -327,7 +376,7 @@ pub fn installed(instance_id: &str) -> Result<Vec<InstalledMod>, String> {
 }
 
 /// Scans the actual mods directory instead of relying only on GlowstoneCL's
-/// the Modrinth manifest, so manually added and modpack JARs are visible.
+/// Modrinth manifest, so manually added and modpack JARs are visible.
 pub fn local_files(instance_id: &str) -> Result<Vec<InstalledModFile>, String> {
     let directory = store::instance_directory(instance_id)?.join("mods");
     std::fs::create_dir_all(&directory)
@@ -464,8 +513,8 @@ pub fn remove_file(instance_id: &str, file_name: &str) -> Result<(), String> {
     let file_name = safe_filename(file_name)
         .ok_or_else(|| "Недопустимое имя JAR-файла.".to_owned())?;
 
-    // Preserve manifest integrity when the file was installed through one of the
-    // supported catalogues; otherwise it is treated as a manually copied mod.
+    // Preserve manifest integrity when the file was installed through Modrinth;
+    // otherwise it is treated as a manually copied or modpack-provided mod.
     if let Some(item) = installed(instance_id)?.into_iter()
         .find(|item| item.file_name == file_name)
     {
@@ -599,12 +648,8 @@ async fn download_jar(
         .map_err(|error| format!("Не удалось скачать {original_name}: {error}"))?
         .error_for_status()
         .map_err(|error| format!("CDN Modrinth не отдал {original_name}: {error}"))?;
-    if response.content_length().is_some_and(|size| size > MAX_MOD_BYTES as u64) {
-        return Err("Файл мода превышает лимит 512 МиБ.".to_owned());
-    }
-    let bytes = response.bytes().await
-        .map_err(|error| format!("Не удалось прочитать {original_name}: {error}"))?;
-    if bytes.is_empty() || bytes.len() > MAX_MOD_BYTES {
+    let bytes = read_response_limited(response, MAX_MOD_BYTES, "файл мода").await?;
+    if bytes.is_empty() {
         return Err("Modrinth вернул пустой или слишком большой файл мода.".to_owned());
     }
 
@@ -851,6 +896,15 @@ pub fn remove(instance_id: &str, project_id: &str) -> Result<Vec<InstalledMod>, 
     Ok(manifest.mods)
 }
 
+
+
+    #[test]
+    fn rejects_private_hosts_and_non_https_redirects() {
+        assert!(!safe_https_redirect(&reqwest::Url::parse("http://example.com/file").unwrap()));
+        assert!(!safe_https_redirect(&reqwest::Url::parse("https://127.0.0.1/file").unwrap()));
+        assert!(!safe_https_redirect(&reqwest::Url::parse("https://localhost/file").unwrap()));
+        assert!(safe_https_redirect(&reqwest::Url::parse("https://cdn.modrinth.com/file").unwrap()));
+    }
 
 #[cfg(test)]
 mod tests {
