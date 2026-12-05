@@ -845,6 +845,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
         }
         Message::ModpackSearchChanged(value) => app.modpack_search = value,
         Message::PickLocalModpack => {
+            app.show_instance_creator = false;
             if app.modpacks_busy {
                 app.notice = Some("Дождись завершения текущей операции с модпаками.".to_owned());
                 return iced::Task::none();
@@ -5016,7 +5017,7 @@ fn instance_creator_modal(app: &App) -> Element<'_, Message> {
             row![
                 Space::new().width(Length::Fill),
                 quiet_button("Отмена", Message::CloseCreateInstance),
-                quiet_button("Импортировать модпак", Message::Navigate(Page::Modpacks)),
+                quiet_button("Импортировать модпак", Message::PickLocalModpack),
                 primary_button("Создать сборку", Message::CreateInstance),
             ].spacing(8),
         ]
