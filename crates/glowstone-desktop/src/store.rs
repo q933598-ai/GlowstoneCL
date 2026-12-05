@@ -130,6 +130,11 @@ pub struct AppSettings {
     pub java_default_memory_max: String,
     /// Default JVM arguments copied into newly-created Java instances.
     pub java_default_jvm_args: String,
+    /// User-configurable Glowstone Social API endpoint.
+    pub social_server_url: String,
+    /// Non-secret account label; bearer tokens live in the OS credential store.
+    pub social_username: String,
+    pub social_display_name: String,
 }
 
 impl Default for AppSettings {
@@ -152,6 +157,9 @@ impl Default for AppSettings {
             java_default_memory_min: String::new(),
             java_default_memory_max: String::new(),
             java_default_jvm_args: String::new(),
+            social_server_url: String::new(),
+            social_username: String::new(),
+            social_display_name: String::new(),
         }
     }
 }
@@ -1143,6 +1151,32 @@ pub fn load_refresh_token(account_id: &str) -> Result<String, String> {
 
 pub fn remove_refresh_token(account_id: &str) {
     if let Ok(entry) = keyring::Entry::new("GlowstoneCL", account_id) {
+        let _ = entry.delete_credential();
+    }
+}
+
+/// Stores the dedicated Glowstone Social bearer token outside state.json.
+pub fn store_social_token(server: &str, username: &str, token: &str) -> Result<(), String> {
+    let account = format!("{}|{}", server.trim_end_matches('/'), username.to_ascii_lowercase());
+    let entry = keyring::Entry::new("GlowstoneCL.Social", &account)
+        .map_err(|error| format!("Не удалось открыть хранилище Glowstone Social: {error}"))?;
+    entry.set_password(token)
+        .map_err(|error| format!("Не удалось сохранить сессию Glowstone Social: {error}"))
+}
+
+pub fn load_social_token(server: &str, username: &str) -> Result<String, String> {
+    let account = format!("{}|{}", server.trim_end_matches('/'), username.to_ascii_lowercase());
+    let entry = keyring::Entry::new("GlowstoneCL.Social", &account)
+        .map_err(|error| format!("Не удалось открыть хранилище Glowstone Social: {error}"))?;
+    entry.get_password().map_err(|error| match error {
+        keyring::Error::NoEntry => "Сессия Glowstone Social не найдена. Войди снова.".to_owned(),
+        other => format!("Не удалось прочитать сессию Glowstone Social: {other}"),
+    })
+}
+
+pub fn remove_social_token(server: &str, username: &str) {
+    let account = format!("{}|{}", server.trim_end_matches('/'), username.to_ascii_lowercase());
+    if let Ok(entry) = keyring::Entry::new("GlowstoneCL.Social", &account) {
         let _ = entry.delete_credential();
     }
 }
