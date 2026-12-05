@@ -688,7 +688,11 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 app.notice = None;
                 if let Some(client) = app.social_client.clone() {
                     app.social_busy = true;
-                    return iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded);
+                    let dashboard_client = client.clone();
+                    return iced::Task::perform(
+                        async move { dashboard_client.dashboard().await },
+                        Message::SocialDashboardLoaded,
+                    );
                 }
                 let server = app.data.settings.social_server_url.clone();
                 let username = app.data.settings.social_username.clone();
@@ -1653,6 +1657,23 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 move |result| Message::LaunchFinished(launch_message_id, result),
             );
             let mut tasks = vec![launch_task];
+            if let Some(client) = app.social_client.clone() {
+                let status = app.social_status.clone();
+                let visibility = app.social_visibility.clone();
+                let activity = match instance.platform {
+                    GamePlatform::Java => "Minecraft Java",
+                    GamePlatform::Horizon => "Minecraft Horizon",
+                    GamePlatform::HorizonOffline => "Horizon Offline",
+                };
+                let version = instance.game_version.clone();
+                let name = instance.name.clone();
+                tasks.push(iced::Task::perform(
+                    async move {
+                        client.set_presence(&status, Some(activity), Some(&version), Some(&name), &visibility).await
+                    },
+                    Message::SocialPresenceFinished,
+                ));
+            }
             if app.data.settings.discord_rpc_enabled {
                 tasks.push(discord_presence_task(
                     true,
@@ -1735,12 +1756,26 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             if let Ok(lines) = app.launch_log.lock() {
                 app.launch_output = lines.clone();
             }
+            let mut restore_tasks = Vec::new();
+            if let Some(client) = app.social_client.clone() {
+                let status = app.social_status.clone();
+                let visibility = app.social_visibility.clone();
+                restore_tasks.push(iced::Task::perform(
+                    async move {
+                        client.set_presence(&status, Some("GlowstoneCL"), None, None, &visibility).await
+                    },
+                    Message::SocialPresenceFinished,
+                ));
+            }
             if app.data.settings.discord_rpc_enabled {
-                return discord_presence_task(
+                restore_tasks.push(discord_presence_task(
                     true,
                     "GlowstoneCL".to_owned(),
                     "Выбирает сборку Minecraft".to_owned(),
-                );
+                ));
+            }
+            if !restore_tasks.is_empty() {
+                return iced::Task::batch(restore_tasks);
             }
         }
         Message::DeleteInstance(id) => {
@@ -2802,7 +2837,10 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 return iced::Task::none();
             }
             app.social_busy = true;
-            return iced::Task::perform(client.search_users(&query), Message::SocialSearchLoaded);
+            return iced::Task::perform(
+                async move { client.search_users(&query).await },
+                Message::SocialSearchLoaded,
+            );
         }
         Message::SocialSearchLoaded(result) => {
             app.social_busy = false;
@@ -2817,7 +2855,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
         Message::SocialSendRequest(username) => {
             let Some(client) = app.social_client.clone() else { return iced::Task::none(); };
             return iced::Task::perform(
-                client.send_friend_request(&username),
+                async move { client.send_friend_request(&username).await },
                 Message::SocialRequestSent,
             );
         }
@@ -2830,7 +2868,11 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                         format!("Заявка отправлена игроку @{}.", request.to.username)
                     });
                     if let Some(client) = app.social_client.clone() {
-                        return iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded);
+                        let dashboard_client = client.clone();
+                        return iced::Task::perform(
+                            async move { dashboard_client.dashboard().await },
+                            Message::SocialDashboardLoaded,
+                        );
                     }
                 }
                 Err(error) => app.notice = Some(error),
@@ -2851,7 +2893,11 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                         SocialAction::BlockUser(_) => "Игрок заблокирован.".to_owned(),
                     });
                     if let Some(client) = app.social_client.clone() {
-                        return iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded);
+                        let dashboard_client = client.clone();
+                        return iced::Task::perform(
+                            async move { dashboard_client.dashboard().await },
+                            Message::SocialDashboardLoaded,
+                        );
                     }
                 }
                 Err(error) => app.notice = Some(error),
@@ -2870,7 +2916,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             let version = instance.game_version.clone();
             let label = instance.name.clone();
             return iced::Task::perform(
-                client.send_invite(&friend_id, &version, &label),
+                async move { client.send_invite(&friend_id, &version, &label).await },
                 Message::SocialInviteCreated,
             );
         }
@@ -2897,7 +2943,11 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                         SocialInviteAction::Revoke(_) => "Приглашение отозвано.".to_owned(),
                     });
                     if let Some(client) = app.social_client.clone() {
-                        return iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded);
+                        let dashboard_client = client.clone();
+                        return iced::Task::perform(
+                            async move { dashboard_client.dashboard().await },
+                            Message::SocialDashboardLoaded,
+                        );
                     }
                 }
                 Err(error) => app.notice = Some(error),
@@ -2911,7 +2961,9 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             if let Some(client) = app.social_client.clone() {
                 let visibility = app.social_visibility.clone();
                 return iced::Task::perform(
-                    client.set_presence(&status, Some("GlowstoneCL"), None, None, &visibility),
+                    async move {
+                        client.set_presence(&status, Some("GlowstoneCL"), None, None, &visibility).await
+                    },
                     Message::SocialPresenceFinished,
                 );
             }
@@ -2924,7 +2976,9 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             if let Some(client) = app.social_client.clone() {
                 let status = app.social_status.clone();
                 return iced::Task::perform(
-                    client.set_presence(&status, Some("GlowstoneCL"), None, None, &visibility),
+                    async move {
+                        client.set_presence(&status, Some("GlowstoneCL"), None, None, &visibility).await
+                    },
                     Message::SocialPresenceFinished,
                 );
             }
@@ -2934,9 +2988,16 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
         }
         Message::SocialHeartbeat => {
             if let Some(client) = app.social_client.clone() {
+                let dashboard_client = client.clone();
                 return iced::Task::batch(vec![
-                    iced::Task::perform(client.heartbeat(), Message::SocialHeartbeatFinished),
-                    iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded),
+                    iced::Task::perform(
+                        async move { client.heartbeat().await },
+                        Message::SocialHeartbeatFinished,
+                    ),
+                    iced::Task::perform(
+                        async move { dashboard_client.dashboard().await },
+                        Message::SocialDashboardLoaded,
+                    ),
                 ]);
             }
         }
@@ -3602,10 +3663,16 @@ fn complete_social_session(
     });
     let status = app.social_status.clone();
     let visibility = app.social_visibility.clone();
+    let dashboard_client = client.clone();
     iced::Task::batch(vec![
-        iced::Task::perform(client.dashboard(), Message::SocialDashboardLoaded),
         iced::Task::perform(
-            client.set_presence(&status, Some("GlowstoneCL"), None, None, &visibility),
+            async move { dashboard_client.dashboard().await },
+            Message::SocialDashboardLoaded,
+        ),
+        iced::Task::perform(
+            async move {
+                client.set_presence(&status, Some("GlowstoneCL"), None, None, &visibility).await
+            },
             Message::SocialPresenceFinished,
         ),
     ])
