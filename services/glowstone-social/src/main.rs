@@ -331,7 +331,8 @@ async fn login(
 
 async fn me(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<PublicUser> {
     let user_id = current_user_id(&state, &headers)?;
-    Ok(Json(public_user(&db(&state)?, &user_id)?))
+    let connection = db(&state)?;
+    Ok(Json(public_user(&connection, &user_id)?))
 }
 
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
@@ -647,7 +648,8 @@ async fn create_invite(
 ) -> ApiResult<InviteView> {
     let user_id = current_user_id(&state, &headers)?;
     if input.friend_id == user_id { return Err(ApiError::bad_request("Нельзя пригласить самого себя.")); }
-    if !friendship_exists(&db(&state)?, &user_id, &input.friend_id)? {
+    let connection = db(&state)?;
+    if !friendship_exists(&connection, &user_id, &input.friend_id)? {
         return Err(ApiError::forbidden("Приглашать можно только друзей."));
     }
     if input.game_version.trim().is_empty() || input.game_version.len() > 32
@@ -655,7 +657,6 @@ async fn create_invite(
     {
         return Err(ApiError::bad_request("Укажи название сборки и версию игры (до 32 символов)."));
     }
-    let connection = db(&state)?;
     let _ = public_user(&connection, &input.friend_id)?;
     let id = Uuid::new_v4().to_string();
     let created_at = now();
@@ -818,7 +819,7 @@ fn initialize_database(path: &Path) -> Result<Connection, Box<dyn std::error::Er
     Ok(connection)
 }
 
-fn app() -> Router {
+fn app() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .route("/v1/auth/register", post(register))
