@@ -103,14 +103,9 @@ impl From<PlatformChoice> for GamePlatform {
 pub enum Message {
     Navigate(Page),
     SocialServerChanged(String),
-    SocialUsernameChanged(String),
-    SocialDisplayNameChanged(String),
-    SocialPasswordChanged(String),
+    SocialConnect,
     SocialSearchChanged(String),
-    SocialRegisterModeChanged(bool),
-    SocialLogin,
-    SocialRegister,
-    SocialAuthFinished(Result<(social::SocialClient, social::SocialUser), String>),
+    SocialAuthFinished(Result<(String, social::SocialClient, social::SocialUser), String>),
     SocialDashboardLoaded(Result<social::SocialDashboard, String>),
     SocialSearch,
     SocialSearchLoaded(Result<Vec<social::SocialUser>, String>),
@@ -127,8 +122,6 @@ pub enum Message {
     SocialPresenceFinished(Result<(), String>),
     SocialHeartbeat,
     SocialHeartbeatFinished(Result<(), String>),
-    SocialLogout,
-    SocialLogoutFinished((String, String)),
     SelectPlatform(PlatformChoice),
     SelectClient(ClientDistribution),
     SelectLoader(LoaderKind),
@@ -305,10 +298,7 @@ pub struct App {
     search: String,
     notice: Option<String>,
     social_server_input: String,
-    social_username_input: String,
-    social_display_name_input: String,
-    social_password_input: String,
-    social_register_mode: bool,
+    social_profile_id: Option<String>,
     social_search_query: String,
     social_search_results: Vec<social::SocialUser>,
     social_client: Option<social::SocialClient>,
@@ -480,10 +470,7 @@ impl Default for App {
             search: String::new(),
             notice: None,
             social_server_input: data.settings.social_server_url.clone(),
-            social_username_input: data.settings.social_username.clone(),
-            social_display_name_input: data.settings.social_display_name.clone(),
-            social_password_input: String::new(),
-            social_register_mode: false,
+            social_profile_id: None,
             social_search_query: String::new(),
             social_search_results: Vec::new(),
             social_client: None,
@@ -672,12 +659,19 @@ pub fn initial_task(app: &App) -> iced::Task<Message> {
     let mut tasks = vec![
         iced::Task::perform(updates::fetch_recent_changes(), Message::UpdatesLoaded),
     ];
-    let server = app.data.settings.social_server_url.clone();
-    let username = app.data.settings.social_username.clone();
-    if !server.is_empty() && !username.is_empty() {
-        if let Ok(token) = store::load_social_token(&server, &username) {
+    let server = app.data.settings.social_server_url.trim().to_owned();
+    if !server.is_empty() {
+        if let Some(profile) = app.data.settings.selected_account_id.as_deref()
+            .and_then(|id| app.data.accounts.iter().find(|account| account.id == id))
+            .cloned()
+        {
+            let profile_id = profile.id.clone();
             tasks.push(iced::Task::perform(
-                async move { social::SocialClient::restore(&server, token).await },
+                async move {
+                    social::SocialClient::connect_profile(&server, &profile)
+                        .await
+                        .map(|(client, user)| (profile_id, client, user))
+                },
                 Message::SocialAuthFinished,
             ));
         }
@@ -697,25 +691,16 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             app.page = page;
             if page == Page::Social {
                 app.notice = None;
-                if let Some(client) = app.social_client.clone() {
+                let selected_id = app.data.settings.selected_account_id.clone();
+                if app.social_client.is_some() && app.social_profile_id == selected_id {
+                    let dashboard_client = app.social_client.clone().expect("checked above");
                     app.social_busy = true;
-                    let dashboard_client = client.clone();
                     return iced::Task::perform(
                         async move { dashboard_client.dashboard().await },
                         Message::SocialDashboardLoaded,
                     );
                 }
-                let server = app.data.settings.social_server_url.clone();
-                let username = app.data.settings.social_username.clone();
-                if !server.is_empty() && !username.is_empty() {
-                    if let Ok(token) = store::load_social_token(&server, &username) {
-                        app.social_busy = true;
-                        return iced::Task::perform(
-                            async move { social::SocialClient::restore(&server, token).await },
-                            Message::SocialAuthFinished,
-                        );
-                    }
-                }
+                return social_connect_task(app);
             }
             if page == Page::Modpacks && app.modpack_results.is_empty() && !app.modpacks_busy {
                 app.modpacks_busy = true;
@@ -2782,50 +2767,33 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             });
         }
         Message::SocialServerChanged(value) => app.social_server_input = value,
-        Message::SocialUsernameChanged(value) => app.social_username_input = value,
-        Message::SocialDisplayNameChanged(value) => app.social_display_name_input = value,
-        Message::SocialPasswordChanged(value) => app.social_password_input = value,
+        Message::SocialConnect => {
+            let server = app.social_server_input.trim().to_owned();
+            if server.is_empty() {
+                app.notice = Some("Укажи адрес сервера друзей.".to_owned());
+                return iced::Task::none();
+            }
+            app.data.settings.social_server_url = server;
+            if let Err(error) = store::save(&app.data) {
+                app.notice = Some(format!("Не удалось сохранить адрес сервера: {error}"));
+                return iced::Task::none();
+            }
+            return social_connect_task(app);
+        }
         Message::SocialSearchChanged(value) => app.social_search_query = value,
-        Message::SocialRegisterModeChanged(enabled) => {
-            app.social_register_mode = enabled;
-            app.social_password_input.clear();
-        }
-        Message::SocialLogin => {
-            if app.social_busy { return iced::Task::none(); }
-            let server = app.social_server_input.clone();
-            let username = app.social_username_input.trim().to_owned();
-            let password = app.social_password_input.clone();
-            if username.is_empty() || password.is_empty() {
-                app.notice = Some("Укажи Glowstone ID и пароль.".to_owned());
-                return iced::Task::none();
-            }
-            app.social_busy = true;
-            return iced::Task::perform(
-                async move { social::SocialClient::login(&server, &username, &password).await },
-                Message::SocialAuthFinished,
-            );
-        }
-        Message::SocialRegister => {
-            if app.social_busy { return iced::Task::none(); }
-            let server = app.social_server_input.clone();
-            let username = app.social_username_input.trim().to_owned();
-            let display_name = app.social_display_name_input.trim().to_owned();
-            let password = app.social_password_input.clone();
-            if username.is_empty() || display_name.is_empty() || password.is_empty() {
-                app.notice = Some("Заполни Glowstone ID, отображаемое имя и пароль.".to_owned());
-                return iced::Task::none();
-            }
-            app.social_busy = true;
-            return iced::Task::perform(
-                async move { social::SocialClient::register(&server, &username, &display_name, &password).await },
-                Message::SocialAuthFinished,
-            );
-        }
         Message::SocialAuthFinished(result) => {
             match result {
-                Ok((client, user)) => return complete_social_session(app, client, user),
+                Ok((profile_id, client, user)) => {
+                    if app.data.settings.selected_account_id.as_deref() != Some(profile_id.as_str()) {
+                        return iced::Task::none();
+                    }
+                    return complete_social_session(app, profile_id, client, user);
+                }
                 Err(error) => {
                     app.social_busy = false;
+                    app.social_client = None;
+                    app.social_user = None;
+                    app.social_profile_id = None;
                     app.notice = Some(error);
                 }
             }
@@ -3026,38 +2994,10 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 if error.contains("вход") || error.contains("HTTP 401") {
                     app.social_client = None;
                     app.social_user = None;
-                    app.notice = Some("Сессия Glowstone Social истекла. Войди снова.".to_owned());
+                    app.social_profile_id = None;
+                    app.notice = Some("Связь с сервером друзей потеряна. Нажми «Переподключить».".to_owned());
                 }
             }
-        }
-        Message::SocialLogout => {
-            if let Some(client) = app.social_client.clone() {
-                let server = app.data.settings.social_server_url.clone();
-                let username = app.data.settings.social_username.clone();
-                return iced::Task::perform(
-                    async move {
-                        let _ = client.set_presence("invisible", None, None, None, "nobody").await;
-                        let _ = client.logout().await;
-                        (server, username)
-                    },
-                    Message::SocialLogoutFinished,
-                );
-            }
-            app.notice = Some("Сессия Glowstone Social уже закрыта.".to_owned());
-        }
-        Message::SocialLogoutFinished((server, username)) => {
-            store::remove_social_token(&server, &username);
-            app.social_client = None;
-            app.social_user = None;
-            app.social_friends.clear();
-            app.social_requests.clear();
-            app.social_invites.clear();
-            app.social_search_results.clear();
-            app.social_password_input.clear();
-            app.data.settings.social_username.clear();
-            app.data.settings.social_display_name.clear();
-            let _ = store::save(&app.data);
-            app.notice = Some("Ты вышел из Glowstone Social.".to_owned());
         }
         Message::Info(message) => app.notice = Some(message.to_owned()),
     }
@@ -3656,30 +3596,60 @@ fn round_action(icon_name: &'static str, message: Message) -> Element<'static, M
 }
 
 
+fn social_connect_task(app: &mut App) -> iced::Task<Message> {
+    if app.social_busy {
+        return iced::Task::none();
+    }
+    let Some(profile) = app.data.settings.selected_account_id.as_deref()
+        .and_then(|id| app.data.accounts.iter().find(|account| account.id == id))
+        .cloned()
+    else {
+        app.social_client = None;
+        app.social_user = None;
+        app.social_profile_id = None;
+        app.notice = Some("Сначала выбери Minecraft-аккаунт в разделе «Аккаунты».".to_owned());
+        return iced::Task::none();
+    };
+    let server = app.social_server_input.trim().to_owned();
+    if server.is_empty() {
+        app.notice = Some("Укажи адрес сервера друзей, чтобы подключить выбранный профиль.".to_owned());
+        return iced::Task::none();
+    }
+    let profile_id = profile.id.clone();
+    app.social_busy = true;
+    app.social_client = None;
+    app.social_user = None;
+    app.social_profile_id = None;
+    app.social_friends.clear();
+    app.social_requests.clear();
+    app.social_invites.clear();
+    iced::Task::perform(
+        async move {
+            social::SocialClient::connect_profile(&server, &profile)
+                .await
+                .map(|(client, user)| (profile_id, client, user))
+        },
+        Message::SocialAuthFinished,
+    )
+}
+
 fn complete_social_session(
     app: &mut App,
+    profile_id: String,
     client: social::SocialClient,
     user: social::SocialUser,
 ) -> iced::Task<Message> {
     let server = client.server_url().to_owned();
-    let username = user.username.clone();
-    let token = client.session_token().unwrap_or_default().to_owned();
-    let keyring_result = store::store_social_token(&server, &username, &token);
-    app.data.settings.social_server_url = server;
-    app.data.settings.social_username = username.clone();
-    app.data.settings.social_display_name = user.display_name.clone();
-    app.social_server_input = app.data.settings.social_server_url.clone();
-    app.social_username_input = username.clone();
-    app.social_display_name_input = user.display_name.clone();
-    app.social_password_input.clear();
+    app.data.settings.social_server_url = server.clone();
+    app.social_server_input = server;
+    app.social_profile_id = Some(profile_id);
     app.social_client = Some(client.clone());
     app.social_user = Some(user.clone());
     app.social_busy = false;
     let save_result = store::save(&app.data);
-    app.notice = Some(match (keyring_result, save_result) {
-        (Ok(()), Ok(())) => format!("Glowstone Social: аккаунт @{} подключён.", user.username),
-        (Err(error), _) => format!("Аккаунт подключён только до закрытия лаунчера: не удалось сохранить сессию в системном хранилище ({error})."),
-        (_, Err(error)) => format!("Аккаунт @{} подключён, но настройки не сохранены: {error}", user.username),
+    app.notice = Some(match save_result {
+        Ok(()) => format!("Профиль {} подключён к друзьям.", user.display_name),
+        Err(error) => format!("Профиль подключён, но настройки не сохранены: {error}"),
     });
     let status = app.social_status.clone();
     let visibility = app.social_visibility.clone();
@@ -3752,56 +3722,40 @@ fn main_content(app: &App) -> Element<'_, Message> {
 
 fn social_page(app: &App) -> Element<'_, Message> {
     let Some(user) = app.social_user.as_ref() else {
+        let selected = app.data.settings.selected_account_id.as_ref()
+            .and_then(|id| app.data.accounts.iter().find(|account| &account.id == id));
+        let profile_summary = selected
+            .map(|account| format!("Профиль: {} · {}", account.name, account.kind.label()))
+            .unwrap_or_else(|| "Сначала выбери игровой аккаунт в разделе «Аккаунты».".to_owned());
         return container(
             column![
                 row![
                     icon("users", CYAN, 24.0),
                     column![
                         text("Glowstone Social").size(21).color(TEXT),
-                        text("Отдельный аккаунт друзей, присутствия и игровых приглашений")
+                        text("Друзья и приглашения прямо из выбранного профиля Minecraft")
                             .size(9).color(MUTED),
                     ].spacing(3),
                 ].spacing(12).align_y(Alignment::Center),
-                text("Адрес сервера").size(9).color(MUTED),
-                text_input("http://127.0.0.1:8080", &app.social_server_input)
-                    .on_input(Message::SocialServerChanged).padding(10).size(10),
-                text("Для локальной проверки запусти сервер командой `cargo run -p glowstone-social`. Для удалённого сервера требуется HTTPS.")
-                    .size(8).color(SUBTLE),
-                text("Glowstone ID").size(9).color(MUTED),
-                text_input("например, glow_player", &app.social_username_input)
-                    .on_input(Message::SocialUsernameChanged).padding(10).size(10),
-                if app.social_register_mode {
+                text(profile_summary).size(10).color(TEXT),
+                if selected.is_some() {
                     column![
-                        text("Отображаемое имя").size(9).color(MUTED),
-                        text_input("Как тебя будут видеть друзья", &app.social_display_name_input)
-                            .on_input(Message::SocialDisplayNameChanged).padding(10).size(10),
-                    ].spacing(6)
+                        text("Сервер друзей").size(9).color(MUTED),
+                        text_input("https://адрес-сервера", &app.social_server_input)
+                            .on_input(Message::SocialServerChanged).padding(10).size(10),
+                        text("Отдельная регистрация и пароль не нужны. Внутренний ключ профиля создаётся автоматически и хранится в системном хранилище.")
+                            .size(8).color(SUBTLE),
+                        primary_button(
+                            if app.social_busy { "Подключение…" } else { "Подключить профиль" },
+                            Message::SocialConnect,
+                        ),
+                    ].spacing(8)
                 } else {
-                    column![].spacing(0)
+                    column![
+                        primary_button("Выбрать аккаунт", Message::Navigate(Page::Accounts)),
+                    ].spacing(8)
                 },
-                text("Пароль Glowstone Social · от 10 символов").size(9).color(MUTED),
-                text_input("Пароль", &app.social_password_input)
-                    .secure(true)
-                    .on_input(Message::SocialPasswordChanged).padding(10).size(10),
-                row![
-                    primary_button(
-                        if app.social_busy {
-                            "Подключение…"
-                        } else if app.social_register_mode {
-                            "Создать аккаунт"
-                        } else {
-                            "Войти"
-                        },
-                        if app.social_register_mode { Message::SocialRegister } else { Message::SocialLogin },
-                    ),
-                    quiet_button(
-                        if app.social_register_mode { "Уже есть аккаунт? Войти" } else { "Создать Glowstone ID" },
-                        Message::SocialRegisterModeChanged(!app.social_register_mode),
-                    ),
-                ].spacing(8).align_y(Alignment::Center),
-                text("Это не Microsoft-вход. Пароль используется только для Glowstone Social; Microsoft refresh/access token сюда не передаются.")
-                    .size(8).color(SUBTLE),
-                text("Для удалённого сервера используется только HTTPS. HTTP доступен лишь для localhost при локальной разработке.")
+                text("Для удалённого сервера требуется HTTPS. HTTP разрешён только для localhost при разработке.")
                     .size(8).color(SUBTLE),
                 if let Some(notice) = app.notice.as_ref() {
                     text(notice).size(9).color(CYAN)
@@ -3830,13 +3784,13 @@ fn social_page(app: &App) -> Element<'_, Message> {
                 .style(|_| glass_style(CYAN_DARK, EDGE_BRIGHT)),
             column![
                 text(user.display_name.clone()).size(17).color(TEXT),
-                text(format!("@{}", user.username)).size(9).color(CYAN),
+                text(format!("Код друга: {}", user.username)).size(9).color(CYAN),
                 text(format!("Статус: {status_label} · Видимость: {visibility_label}"))
                     .size(8).color(MUTED),
             ].spacing(4),
             Space::new().width(Length::Fill),
             quiet_button("Обновить", Message::Navigate(Page::Social)),
-            quiet_button("Выйти", Message::SocialLogout),
+            quiet_button("Переподключить", Message::SocialConnect),
         ].spacing(10).align_y(Alignment::Center),
     ).padding(14).width(Length::Fill).style(|_| glass_style(PANEL, EDGE));
 
@@ -3860,9 +3814,9 @@ fn social_page(app: &App) -> Element<'_, Message> {
 
     let search = container(
         column![
-            text("Найти игрока").size(12).color(TEXT),
+            text("Добавить друга").size(12).color(TEXT),
             row![
-                text_input("Введи Glowstone ID", &app.social_search_query)
+                text_input("Введи код друга", &app.social_search_query)
                     .on_input(Message::SocialSearchChanged)
                     .on_submit(Message::SocialSearch)
                     .padding(9).size(10).width(Length::Fill),
@@ -3878,7 +3832,7 @@ fn social_page(app: &App) -> Element<'_, Message> {
             row![
                 column![
                     text(result.display_name.clone()).size(10).color(TEXT),
-                    text(format!("@{}", result.username)).size(8).color(MUTED),
+                    text(format!("Код: {}", result.username)).size(8).color(MUTED),
                 ].spacing(3),
                 Space::new().width(Length::Fill),
                 quiet_button("Добавить", Message::SocialSendRequest(username)),
@@ -3952,19 +3906,19 @@ fn social_page(app: &App) -> Element<'_, Message> {
                     .width(38).height(38).align_x(Alignment::Center).align_y(Alignment::Center)
                     .style(move |_| glass_style(Color::from_rgba(state_color.r, state_color.g, state_color.b, 0.14), EDGE)),
                 column![
-                    text(format!("{} · @{}", friend.user.display_name, friend.user.username)).size(9).color(TEXT),
+                    text(friend.user.display_name.clone()).size(9).color(TEXT),
                     text(state_label).size(8).color(state_color),
                     text(details).size(8).color(MUTED),
                 ].spacing(3),
                 Space::new().width(Length::Fill),
-                quiet_button("Пригласить", Message::SocialInviteFriend(user_id.clone())),
+                quiet_button("Пригласить в мир", Message::SocialInviteFriend(user_id.clone())),
                 quiet_button("Блок", Message::SocialRunAction(SocialAction::BlockUser(user_id.clone()))),
                 quiet_button("Удалить", Message::SocialRunAction(SocialAction::RemoveFriend(user_id))),
             ].spacing(7).align_y(Alignment::Center),
         ).padding(9).width(Length::Fill).style(|_| glass_style(PANEL_LIGHT, EDGE)));
     }
     if app.social_friends.is_empty() {
-        friends = friends.push(text("Пока нет друзей. Найди игрока по Glowstone ID и отправь заявку.").size(9).color(MUTED));
+        friends = friends.push(text("Пока нет друзей. Попроси друга отправить тебе свой код и добавь его выше.").size(9).color(MUTED));
     }
 
     let mut invites = column![
@@ -4008,7 +3962,7 @@ fn social_page(app: &App) -> Element<'_, Message> {
         invites = invites.push(text("Приглашений пока нет.").size(9).color(MUTED));
     }
 
-    let note = text("Важно: сейчас приглашения доставляются через Social API. Само подключение к миру и зашифрованный P2P-туннель ещё не включены.")
+    let note = text("Пока приглашение доставляет уведомление. Прямое подключение к LAN-миру через P2P будет следующим этапом.")
         .size(8).color(SUBTLE);
 
     let notice: Element<'_, Message> = if let Some(notice) = app.notice.as_ref() {
