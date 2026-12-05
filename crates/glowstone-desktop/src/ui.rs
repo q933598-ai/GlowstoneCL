@@ -2604,7 +2604,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
         Message::RestoreFromTray => {
             return iced::window::oldest().then(|window_id| {
                 match window_id {
-                    Some(window_id) => iced::window::set_mode(window_id, iced::window::Mode::Windowed).then(move |_| iced::window::gain_focus(window_id)),
+                    Some(window_id) => iced::window::set_mode(window_id, iced::window::Mode::Windowed),
                     None => iced::Task::none(),
                 }
             });
