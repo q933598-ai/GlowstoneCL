@@ -1,4 +1,4 @@
-//! Small cross-platform tray integration used only when the user enables
+//! Cross-platform tray integration used for the optional hide-to-tray workflow.
 //! "minimize to tray on game launch". The icon is kept on the UI thread because
 //! tray-icon is intentionally !Send/!Sync on some platforms.
 use std::cell::RefCell;
