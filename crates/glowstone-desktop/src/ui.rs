@@ -1843,7 +1843,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             }
             let social_server = app.data.settings.social_server_url.clone();
             if !social_server.is_empty() {
-                store::remove_social_credentials(&social_server, &id);
+                store::remove_social_identity_key(&social_server, &id);
             }
             if app.social_profile_id.as_deref() == Some(id.as_str()) {
                 app.social_client = None;
