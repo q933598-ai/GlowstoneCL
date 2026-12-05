@@ -132,9 +132,6 @@ pub struct AppSettings {
     pub java_default_jvm_args: String,
     /// User-configurable Glowstone Social API endpoint.
     pub social_server_url: String,
-    /// Non-secret account label; bearer tokens live in the OS credential store.
-    pub social_username: String,
-    pub social_display_name: String,
     /// Last chosen online state and presence privacy.
     pub social_presence_status: String,
     pub social_presence_visibility: String,
@@ -161,8 +158,6 @@ impl Default for AppSettings {
             java_default_memory_max: String::new(),
             java_default_jvm_args: String::new(),
             social_server_url: String::new(),
-            social_username: String::new(),
-            social_display_name: String::new(),
             social_presence_status: "online".to_owned(),
             social_presence_visibility: "friends".to_owned(),
         }
