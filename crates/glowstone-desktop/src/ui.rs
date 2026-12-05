@@ -2791,6 +2791,7 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             match result {
                 Ok((profile_id, client, user)) => {
                     if app.data.settings.selected_account_id.as_deref() != Some(profile_id.as_str()) {
+                        app.social_busy = false;
                         return iced::Task::none();
                     }
                     return complete_social_session(app, profile_id, client, user);
