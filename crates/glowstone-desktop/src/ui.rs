@@ -3763,8 +3763,10 @@ fn social_page(app: &App) -> Element<'_, Message> {
                     ].spacing(3),
                 ].spacing(12).align_y(Alignment::Center),
                 text("Адрес сервера").size(9).color(MUTED),
-                text_input("https://social.example.net", &app.social_server_input)
+                text_input("http://127.0.0.1:8080", &app.social_server_input)
                     .on_input(Message::SocialServerChanged).padding(10).size(10),
+                text("Для локальной проверки запусти сервер командой `cargo run -p glowstone-social`. Для удалённого сервера требуется HTTPS.")
+                    .size(8).color(SUBTLE),
                 text("Glowstone ID").size(9).color(MUTED),
                 text_input("например, glow_player", &app.social_username_input)
                     .on_input(Message::SocialUsernameChanged).padding(10).size(10),
