@@ -137,10 +137,14 @@ async fn registry_index() -> Result<RegistryIndex, String> {
     let cache_path = index_cache_path()?;
     let client = http_client()?;
     let response = client.get(INDEX_URL).send().await;
+    let mut fetch_problem = String::new();
     let fetched = match response {
+        Ok(response) if !response.status().is_success() => {
+            fetch_problem = format!("HTTP {} от Horizon Registry", response.status());
+            eprintln!("[GlowstoneCL] Horizon Registry вернул {}, пробую кеш", response.status());
+            None
+        }
         Ok(response) => {
-            let response = response.error_for_status()
-                .map_err(|error| format!("Horizon Registry вернул ошибку: {error}"))?;
             let bytes = response.bytes().await
                 .map_err(|error| format!("Не удалось прочитать Horizon Registry: {error}"))?;
             if bytes.is_empty() || bytes.len() > 32 * 1024 * 1024 {
@@ -154,6 +158,7 @@ async fn registry_index() -> Result<RegistryIndex, String> {
             Some((bytes.to_vec(), index))
         }
         Err(error) => {
+            fetch_problem = error.to_string();
             eprintln!("[GlowstoneCL] Horizon Registry недоступен, пробую кеш: {error}");
             None
         }
@@ -172,7 +177,16 @@ async fn registry_index() -> Result<RegistryIndex, String> {
     }
 
     read_index_cache(&cache_path).await
-        .map_err(|error| format!("Не удалось загрузить Horizon Registry и нет рабочего кеша. {error}"))
+        .map_err(|cache_error| {
+            let fetch_problem = if fetch_problem.is_empty() {
+                "неизвестная ошибка HTTP".to_owned()
+            } else {
+                fetch_problem
+            };
+            format!(
+                "Horizon Registry сейчас недоступен ({fetch_problem}), и локальной копии ещё нет ({cache_error}).                  Официальный сайт Horizon сообщает о временной недоступности GitHub-реестра: https://playhorizon.dev/mods.                  GlowstoneCL пока использует старый GitHub-адрес и ещё не поддерживает подписанный каталог зеркала Horizon."
+            )
+        })
 }
 
 fn valid_mod_id(id: &str) -> bool {
