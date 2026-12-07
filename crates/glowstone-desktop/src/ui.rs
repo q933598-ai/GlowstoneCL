@@ -1370,7 +1370,9 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             }
         }
         Message::RemoveHorizonMod(target_id, project_id) => {
-            if app.mod_target_instance.as_deref() == Some(target_id.as_str()) {
+            if app.mod_target_instance.as_deref() == Some(target_id.as_str())
+                || app.instance_settings_id.as_deref() == Some(target_id.as_str())
+            {
                 match horizon_mods::remove(&target_id, &project_id) {
                     Ok(installed) => {
                         app.horizon_installed_mods = installed;
@@ -1381,7 +1383,9 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             }
         }
         Message::SetHorizonModEnabled(target_id, project_id, enabled) => {
-            if app.mod_target_instance.as_deref() == Some(target_id.as_str()) {
+            if app.mod_target_instance.as_deref() == Some(target_id.as_str())
+                || app.instance_settings_id.as_deref() == Some(target_id.as_str())
+            {
                 match horizon_mods::set_mod_enabled(&target_id, &project_id, enabled) {
                     Ok(installed) => {
                         app.horizon_installed_mods = installed;
