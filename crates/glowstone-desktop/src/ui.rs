@@ -182,6 +182,7 @@ pub enum Message {
     AddServer,
     RemoveServer(String, usize),
     RemoveInstalledModFile(String, String),
+    SetInstalledModEnabled(String, String, bool),
     LocalModFilesLoaded(String, Result<Vec<mods::InstalledModFile>, String>),
     InstalledModsFilterChanged(String),
     ShowMoreInstalledMods,
@@ -1162,6 +1163,23 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 Ok(()) => {
                     app.installed_mods = mods::installed(&instance_id).unwrap_or_default();
                     app.notice = Some(format!("Мод {} удалён из сборки.", file_name));
+                    return iced::Task::perform(
+                        mods::local_files_async(instance_id.clone()),
+                        move |result| Message::LocalModFilesLoaded(instance_id, result),
+                    );
+                }
+                Err(error) => app.notice = Some(error),
+            }
+        }
+        Message::SetInstalledModEnabled(instance_id, file_name, enabled) => {
+            match mods::set_enabled(&instance_id, &file_name, enabled) {
+                Ok(updated_name) => {
+                    app.installed_mods = mods::installed(&instance_id).unwrap_or_default();
+                    app.notice = Some(if enabled {
+                        format!("Мод включён: {updated_name}")
+                    } else {
+                        format!("Мод отключён, файл сохранён: {updated_name}")
+                    });
                     return iced::Task::perform(
                         mods::local_files_async(instance_id.clone()),
                         move |result| Message::LocalModFilesLoaded(instance_id, result),
@@ -5461,9 +5479,17 @@ fn instance_settings_page(app: &App) -> Element<'_, Message> {
                             text(item.title.clone()).size(10).color(TEXT),
                             text(format!("{} · {} · {}", item.version, item.file_name, format_file_size(item.size)))
                                 .size(8).color(MUTED),
-                            text(if item.managed { "УПРАВЛЯЕТСЯ GLOWSTONECL" } else { "ДОБАВЛЕН ВРУЧНУЮ / МОДПАКОМ" })
-                                .size(7).color(if item.managed { GREEN } else { SUBTLE }),
+                            text(format!(
+                                "{} · {}",
+                                if item.enabled { "ВКЛЮЧЁН" } else { "ОТКЛЮЧЁН" },
+                                if item.managed { "GLOWSTONECL" } else { "ВРУЧНУЮ / МОДПАКОМ" }
+                            ))
+                                .size(7).color(if item.enabled { GREEN } else { ORANGE }),
                         ].spacing(3).width(Length::Fill),
+                        quiet_button(
+                            if item.enabled { "Отключить" } else { "Включить" },
+                            Message::SetInstalledModEnabled(id.clone(), item.file_name.clone(), !item.enabled)
+                        ),
                         quiet_button("Удалить", Message::RemoveInstalledModFile(id.clone(), item.file_name.clone())),
                     ].align_y(Alignment::Center).spacing(8)
                 );
@@ -5471,7 +5497,7 @@ fn instance_settings_page(app: &App) -> Element<'_, Message> {
         }
         content = content.push(preference_panel(
             "УСТАНОВЛЕННЫЕ МОДЫ",
-            "Показываются все JAR-файлы из папки этой сборки, а не только установленные через каталог GlowstoneCL. Удаление необратимо.",
+            "Можно отключать и включать любые JAR-моды, в том числе добавленные вручную или через модпак. Отключение сохраняет файл и не загружает его в Minecraft.",
             column![
                 row![
                     text(format!("{} файлов", app.local_mod_files.len())).size(9).color(MUTED),
@@ -7334,9 +7360,17 @@ fn java_catalog_page(app: &App) -> Element<'_, Message> {
                             text(item.title.clone()).size(10).color(TEXT),
                             text(format!("{} · {} · {}", item.version, item.file_name, format_file_size(item.size)))
                                 .size(8).color(MUTED),
-                            text(if item.managed { "УПРАВЛЯЕТСЯ GLOWSTONECL" } else { "РУЧНАЯ УСТАНОВКА / МОДПАК" })
-                                .size(7).color(if item.managed { GREEN } else { SUBTLE }),
+                            text(format!(
+                                "{} · {}",
+                                if item.enabled { "ВКЛЮЧЁН" } else { "ОТКЛЮЧЁН" },
+                                if item.managed { "GLOWSTONECL" } else { "ВРУЧНУЮ / МОДПАКОМ" }
+                            ))
+                                .size(7).color(if item.enabled { GREEN } else { ORANGE }),
                         ].spacing(3).width(Length::Fill),
+                        quiet_button(
+                            if item.enabled { "Отключить" } else { "Включить" },
+                            Message::SetInstalledModEnabled(target_id.clone(), file_name.clone(), !item.enabled)
+                        ),
                         quiet_button("Удалить", Message::RemoveInstalledModFile(target_id, file_name)),
                     ].align_y(Alignment::Center).spacing(8)
                 )
