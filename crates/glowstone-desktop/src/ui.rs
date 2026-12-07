@@ -1022,6 +1022,8 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                     mods::local_files_async(instance_id.clone()),
                     move |result| Message::LocalModFilesLoaded(instance_id, result),
                 );
+            } else {
+                app.horizon_installed_mods = horizon_mods::installed(&instance_id).unwrap_or_default();
             }
         }
         Message::SaveInstanceSettings => {
@@ -5525,10 +5527,47 @@ fn instance_settings_page(app: &App) -> Element<'_, Message> {
             ].spacing(8).into(),
         ));
     } else {
+        let mut horizon_mod_list = column![].spacing(7);
+        if app.horizon_installed_mods.is_empty() {
+            horizon_mod_list = horizon_mod_list.push(
+                text("В этой сборке пока нет установленных Horizon Content-модов.")
+                    .size(9).color(SUBTLE)
+            );
+        } else {
+            for item in &app.horizon_installed_mods {
+                horizon_mod_list = horizon_mod_list.push(
+                    row![
+                        mod_icon(item.icon_data.clone(), item.name.clone()),
+                        column![
+                            text(item.name.clone()).size(10).color(TEXT),
+                            text(format!("{} · {}", item.version, item.file_name)).size(8).color(MUTED),
+                            text(if item.enabled { "ВКЛЮЧЁН · HORIZON CONTENT" } else { "ОТКЛЮЧЁН · HORIZON CONTENT" })
+                                .size(7).color(if item.enabled { GREEN } else { ORANGE }),
+                        ].spacing(3).width(Length::Fill),
+                        quiet_button(
+                            if item.enabled { "Отключить" } else { "Включить" },
+                            Message::SetHorizonModEnabled(id.clone(), item.id.clone(), !item.enabled)
+                        ),
+                        quiet_button(
+                            "Удалить",
+                            Message::RemoveHorizonMod(id.clone(), item.id.clone())
+                        ),
+                    ].align_y(Alignment::Center).spacing(8)
+                );
+            }
+        }
         content = content.push(preference_panel(
             "HORIZON MODS",
-            "Horizon content-моды управляются через вкладку Horizon в каталоге модов.",
-            quiet_button("Открыть каталог модов", Message::OpenInstanceMods(id.clone())).into(),
+            "Включай и отключай установленные HMOD без удаления файлов. Изменения применяются после перезапуска игры.",
+            column![
+                row![
+                    text(format!("{} модов", app.horizon_installed_mods.len())).size(9).color(MUTED),
+                    Space::new().width(Length::Fill),
+                    quiet_button("Открыть каталог модов", Message::OpenInstanceMods(id.clone())),
+                    quiet_button("Обновить", Message::RefreshInstanceContent),
+                ].align_y(Alignment::Center).spacing(7),
+                horizon_mod_list,
+            ].spacing(8).into(),
         ));
     }
 
