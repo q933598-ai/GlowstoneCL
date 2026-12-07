@@ -566,13 +566,13 @@ pub fn set_enabled(instance_id: &str, file_name: &str, enabled: bool) -> Result<
 
     // Keep GlowstoneCL's Modrinth manifest in sync with the renamed JAR.
     let mut manifest = read_manifest(instance_id)?;
-    let managed_entry = manifest.mods.iter_mut()
-        .find(|item| item.file_name == file_name);
+    let managed_index = manifest.mods.iter()
+        .position(|item| item.file_name == file_name);
     if let Err(error) = std::fs::rename(&source, &target) {
         return Err(format!("Не удалось изменить состояние мода: {error}"));
     }
-    if let Some(item) = managed_entry {
-        item.file_name = new_file_name.to_owned();
+    if let Some(index) = managed_index {
+        manifest.mods[index].file_name = new_file_name.to_owned();
         if let Err(error) = save_manifest(instance_id, &manifest) {
             let rollback = std::fs::rename(&target, &source);
             return match rollback {
