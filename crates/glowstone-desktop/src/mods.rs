@@ -61,6 +61,8 @@ pub struct InstalledModFile {
     pub version: String,
     pub size: u64,
     pub managed: bool,
+    /// Disabled JARs are kept in the mods directory with a .disabled suffix.
+    pub enabled: bool,
     pub icon_data: Option<Vec<u8>>,
 }
 
@@ -398,21 +400,21 @@ pub fn local_files(instance_id: &str) -> Result<Vec<InstalledModFile>, String> {
     {
         let entry = entry.map_err(|error| format!("Не удалось прочитать файл мода: {error}"))?;
         let path = entry.path();
+        let file_name = entry.file_name().to_string_lossy().into_owned();
         let metadata = std::fs::symlink_metadata(&path)
             .map_err(|error| format!("Не удалось прочитать свойства мода: {error}"))?;
         if metadata.file_type().is_symlink() || !metadata.is_file()
-            || !path.extension().and_then(|value| value.to_str())
-                .is_some_and(|value| value.eq_ignore_ascii_case("jar"))
+            || !is_mod_file_name(&file_name)
         {
             continue;
         }
-        let file_name = entry.file_name().to_string_lossy().into_owned();
         let (title, version, embedded_icon) = read_mod_jar_metadata(&path);
         let icon_data = embedded_icon.or_else(|| managed_icons.get(&file_name).cloned());
         result.push(InstalledModFile {
             managed: managed_names.contains(&file_name),
             title,
             version,
+            enabled: !is_disabled_mod_file_name(&file_name),
             file_name,
             size: metadata.len(),
             icon_data,
@@ -507,8 +509,7 @@ fn read_embedded_icon(archive: &mut zip::ZipArchive<std::fs::File>, path: &str) 
     }
 }
 
-/// Safely removes one JAR by its file name. Manifest entries are pruned by the
-/// existing installed() filters on the next refresh, preserving all other mods.
+/// Safely removes one active or disabled JAR by its file name.
 pub fn remove_file(instance_id: &str, file_name: &str) -> Result<(), String> {
     let file_name = safe_filename(file_name)
         .ok_or_else(|| "Недопустимое имя JAR-файла.".to_owned())?;
@@ -531,10 +532,75 @@ pub fn remove_file(instance_id: &str, file_name: &str) -> Result<(), String> {
         .map_err(|error| format!("Не удалось удалить мод: {error}"))
 }
 
+/// Enables or disables a mod without deleting its JAR. Minecraft ignores files
+/// ending in .jar.disabled; enabling restores the original .jar filename.
+pub fn set_enabled(instance_id: &str, file_name: &str, enabled: bool) -> Result<String, String> {
+    let file_name = safe_filename(file_name)
+        .ok_or_else(|| "Недопустимое имя JAR-файла.".to_owned())?;
+    let currently_enabled = !is_disabled_mod_file_name(file_name);
+    if currently_enabled == enabled {
+        return Ok(file_name.to_owned());
+    }
+
+    let new_file_name = if enabled {
+        file_name[..file_name.len() - ".disabled".len()].to_owned()
+    } else {
+        format!("{file_name}.disabled")
+    };
+    let new_file_name = safe_filename(&new_file_name)
+        .ok_or_else(|| "Не удалось сформировать безопасное имя файла мода.".to_owned())?;
+
+    let mods_dir = store::instance_directory(instance_id)?.join("mods");
+    let source = mods_dir.join(file_name);
+    let target = mods_dir.join(new_file_name);
+    let metadata = std::fs::symlink_metadata(&source)
+        .map_err(|error| format!("Не удалось найти файл мода: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("Изменять можно только обычные JAR-файлы из каталога mods.".to_owned());
+    }
+    match std::fs::symlink_metadata(&target) {
+        Ok(_) => return Err(format!("Нельзя изменить состояние: файл {new_file_name} уже существует.")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("Не удалось проверить целевой файл мода: {error}")),
+    }
+
+    // Keep GlowstoneCL's Modrinth manifest in sync with the renamed JAR.
+    let mut manifest = read_manifest(instance_id)?;
+    let managed_entry = manifest.mods.iter_mut()
+        .find(|item| item.file_name == file_name);
+    if let Err(error) = std::fs::rename(&source, &target) {
+        return Err(format!("Не удалось изменить состояние мода: {error}"));
+    }
+    if let Some(item) = managed_entry {
+        item.file_name = new_file_name.to_owned();
+        if let Err(error) = save_manifest(instance_id, &manifest) {
+            let rollback = std::fs::rename(&target, &source);
+            return match rollback {
+                Ok(()) => Err(error),
+                Err(rollback_error) => Err(format!(
+                    "{error}. Не удалось вернуть исходное имя файла: {rollback_error}"
+                )),
+            };
+        }
+    }
+
+    Ok(new_file_name.to_owned())
+}
+
+fn is_disabled_mod_file_name(value: &str) -> bool {
+    value.to_ascii_lowercase().ends_with(".jar.disabled")
+}
+
+fn is_mod_file_name(value: &str) -> bool {
+    let value = value.to_ascii_lowercase();
+    value.ends_with(".jar") || value.ends_with(".jar.disabled")
+}
+
 fn safe_filename(value: &str) -> Option<&str> {
     let path = Path::new(value);
     let name = path.file_name()?.to_str()?;
-    if name != value || !name.to_ascii_lowercase().ends_with(".jar")
+    let lower = name.to_ascii_lowercase();
+    if name != value || !(lower.ends_with(".jar") || lower.ends_with(".jar.disabled"))
         || name.is_empty()
         || name == "."
         || name == ".."
@@ -902,6 +968,23 @@ pub fn remove(instance_id: &str, project_id: &str) -> Result<Vec<InstalledMod>, 
 mod tests {
     use super::*;
     use glowstone_core::ClientDistribution;
+
+    #[test]
+    fn disabled_mod_filenames_are_recognized() {
+        assert!(is_mod_file_name("sodium.jar"));
+        assert!(is_mod_file_name("sodium.jar.disabled"));
+        assert!(is_disabled_mod_file_name("Sodium.JAR.DISABLED"));
+        assert!(!is_disabled_mod_file_name("sodium.jar"));
+        assert!(!is_mod_file_name("sodium.disabled"));
+    }
+
+    #[test]
+    fn safe_mod_filenames_allow_only_jar_and_disabled_jar_files() {
+        assert_eq!(safe_filename("mod.jar"), Some("mod.jar"));
+        assert_eq!(safe_filename("mod.jar.disabled"), Some("mod.jar.disabled"));
+        assert!(safe_filename("../mod.jar").is_none());
+        assert!(safe_filename("mod.zip").is_none());
+    }
 
     #[test]
     fn rejects_private_hosts_and_non_https_redirects() {
