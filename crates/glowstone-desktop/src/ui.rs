@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use iced::widget::{
     button, canvas, column, container, image, mouse_area, row, rule, scrollable, stack, svg, text,
-    text_input, Space,
+    text_input, toggler, Space,
 };
 use iced::{
     Alignment, Border, Color, ContentFit, Element, Length, Rectangle, Shadow, Vector,
@@ -5218,6 +5218,59 @@ fn choice_button(label: &'static str, active: bool, message: Message) -> Element
         .into()
 }
 
+fn java_provider_choice(
+    label: &'static str,
+    description: &'static str,
+    monogram: &'static str,
+    accent: Color,
+    active: bool,
+    message: Message,
+) -> Element<'static, Message> {
+    button(
+        row![
+            container(text(monogram).size(12).color(if active { accent } else { SUBTLE }))
+                .width(40)
+                .height(40)
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center)
+                .style(move |_| glass_style(
+                    if active { CYAN_DARK } else { PANEL },
+                    if active { EDGE_BRIGHT } else { EDGE },
+                )),
+            column![
+                text(label).size(10).color(if active { TEXT } else { MUTED }),
+                text(description).size(8).color(SUBTLE),
+            ]
+            .spacing(3)
+            .width(Length::Fill),
+            icon(
+                if active { "check-circle" } else { "circle" },
+                if active { CYAN } else { SUBTLE },
+                15.0,
+            ),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+    )
+    .on_press(message)
+    .padding(9)
+    .width(Length::Fill)
+    .style(move |theme, status| {
+        let mut style = button::secondary(theme, status);
+        style.background = Some(if active { CYAN_DARK } else { PANEL_LIGHT }.into());
+        style.text_color = if active { TEXT } else { MUTED };
+        style.border = Border::default()
+            .rounded(11)
+            .width(1)
+            .color(if active { EDGE_BRIGHT } else { EDGE });
+        if matches!(status, button::Status::Hovered) {
+            style.background = Some(if active { CYAN_DARK } else { PANEL }.into());
+        }
+        style
+    })
+    .into()
+}
+
 fn instance_card(instance: &GameInstance, selected: bool) -> Element<'static, Message> {
     let platform = match instance.platform {
         GamePlatform::Java => "Minecraft Java",
@@ -5494,26 +5547,44 @@ fn instance_settings_page(app: &App) -> Element<'_, Message> {
             mods_list = mods_list.push(text("JAR-файлы в папке mods не найдены.").size(9).color(MUTED));
         } else {
             for item in &app.local_mod_files {
+                let enabled = item.enabled;
+                let file_name = item.file_name.clone();
+                let target_id = id.clone();
+                let main_color = if enabled { TEXT } else { SUBTLE };
+                let secondary_color = if enabled { MUTED } else { SUBTLE };
                 mods_list = mods_list.push(
-                    row![
-                        mod_icon_handle(app.mod_icon_handles.get(&item.file_name).cloned(), item.title.clone()),
-                        column![
-                            text(item.title.clone()).size(10).color(TEXT),
-                            text(format!("{} · {} · {}", item.version, item.file_name, format_file_size(item.size)))
-                                .size(8).color(MUTED),
-                            text(format!(
-                                "{} · {}",
-                                if item.enabled { "ВКЛЮЧЁН" } else { "ОТКЛЮЧЁН" },
-                                if item.managed { "GLOWSTONECL" } else { "ВРУЧНУЮ / МОДПАКОМ" }
-                            ))
-                                .size(7).color(if item.enabled { GREEN } else { ORANGE }),
-                        ].spacing(3).width(Length::Fill),
-                        quiet_button(
-                            if item.enabled { "Отключить" } else { "Включить" },
-                            Message::SetInstalledModEnabled(id.clone(), item.file_name.clone(), !item.enabled)
-                        ),
-                        quiet_button("Удалить", Message::RemoveInstalledModFile(id.clone(), item.file_name.clone())),
-                    ].align_y(Alignment::Center).spacing(8)
+                    container(
+                        row![
+                            mod_icon_handle_state(
+                                app.mod_icon_handles.get(&item.file_name).cloned(),
+                                item.title.clone(),
+                                enabled,
+                            ),
+                            column![
+                                text(item.title.clone()).size(10).color(main_color),
+                                text(format!("{} · {} · {}", item.version, item.file_name, format_file_size(item.size)))
+                                    .size(8).color(secondary_color),
+                                text(format!(
+                                    "{} · {}",
+                                    if enabled { "ВКЛЮЧЁН" } else { "ОТКЛЮЧЁН" },
+                                    if item.managed { "GLOWSTONECL" } else { "ВРУЧНУЮ / МОДПАКОМ" }
+                                ))
+                                    .size(7).color(if enabled { GREEN } else { SUBTLE }),
+                            ].spacing(3).width(Length::Fill),
+                            toggler(enabled)
+                                .size(19.0)
+                                .on_toggle(move |next| {
+                                    Message::SetInstalledModEnabled(target_id.clone(), file_name.clone(), next)
+                                }),
+                            quiet_button("Удалить", Message::RemoveInstalledModFile(id.clone(), item.file_name.clone())),
+                        ].align_y(Alignment::Center).spacing(8)
+                    )
+                    .padding(9)
+                    .width(Length::Fill)
+                    .style(move |_| glass_style(
+                        if enabled { PANEL_LIGHT } else { Color::from_rgba(0.09, 0.10, 0.12, 0.62) },
+                        if enabled { EDGE } else { DIVIDER },
+                    ))
                 );
             }
         }
@@ -5539,24 +5610,38 @@ fn instance_settings_page(app: &App) -> Element<'_, Message> {
             );
         } else {
             for item in &app.horizon_installed_mods {
+                let enabled = item.enabled;
+                let project_id = item.id.clone();
+                let target_id = id.clone();
+                let main_color = if enabled { TEXT } else { SUBTLE };
+                let secondary_color = if enabled { MUTED } else { SUBTLE };
                 horizon_mod_list = horizon_mod_list.push(
-                    row![
-                        mod_icon(item.icon_data.clone(), item.name.clone()),
-                        column![
-                            text(item.name.clone()).size(10).color(TEXT),
-                            text(format!("{} · {}", item.version, item.file_name)).size(8).color(MUTED),
-                            text(if item.enabled { "ВКЛЮЧЁН · HORIZON CONTENT" } else { "ОТКЛЮЧЁН · HORIZON CONTENT" })
-                                .size(7).color(if item.enabled { GREEN } else { ORANGE }),
-                        ].spacing(3).width(Length::Fill),
-                        quiet_button(
-                            if item.enabled { "Отключить" } else { "Включить" },
-                            Message::SetHorizonModEnabled(id.clone(), item.id.clone(), !item.enabled)
-                        ),
-                        quiet_button(
-                            "Удалить",
-                            Message::RemoveHorizonMod(id.clone(), item.id.clone())
-                        ),
-                    ].align_y(Alignment::Center).spacing(8)
+                    container(
+                        row![
+                            mod_icon_state(item.icon_data.clone(), item.name.clone(), enabled),
+                            column![
+                                text(item.name.clone()).size(10).color(main_color),
+                                text(format!("{} · {}", item.version, item.file_name)).size(8).color(secondary_color),
+                                text(if enabled { "ВКЛЮЧЁН · HORIZON CONTENT" } else { "ОТКЛЮЧЁН · HORIZON CONTENT" })
+                                    .size(7).color(if enabled { GREEN } else { SUBTLE }),
+                            ].spacing(3).width(Length::Fill),
+                            toggler(enabled)
+                                .size(19.0)
+                                .on_toggle(move |next| {
+                                    Message::SetHorizonModEnabled(target_id.clone(), project_id.clone(), next)
+                                }),
+                            quiet_button(
+                                "Удалить",
+                                Message::RemoveHorizonMod(id.clone(), item.id.clone())
+                            ),
+                        ].align_y(Alignment::Center).spacing(8)
+                    )
+                    .padding(9)
+                    .width(Length::Fill)
+                    .style(move |_| glass_style(
+                        if enabled { PANEL_LIGHT } else { Color::from_rgba(0.09, 0.10, 0.12, 0.62) },
+                        if enabled { EDGE } else { DIVIDER },
+                    ))
                 );
             }
         }
@@ -6976,47 +7061,65 @@ fn java_preferences(app: &App) -> Element<'_, Message> {
         "Источник Java применяется ко всем сборкам без собственного пути. RAM и JVM defaults копируются в новые сборки; существующие сборки можно настроить отдельно.",
         column![
             text("ВЫБЕРИ ПОСТАВЩИКА JAVA").size(8).color(CYAN),
-            row![
-                choice_button(
-                    "Mojang + Azul fallback",
+            column![
+                java_provider_choice(
+                    "Mojang Runtime",
+                    "Стандартная Java от Mojang · запасной вариант Azul",
+                    "MC",
+                    Color::from_rgb8(91, 174, 123),
                     source == store::JavaRuntimeSource::Mojang,
                     Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Mojang),
                 ),
-                choice_button(
-                    "Temurin / Adoptium",
+                java_provider_choice(
+                    "Eclipse Temurin",
+                    "OpenJDK от проекта Adoptium",
+                    "T",
+                    Color::from_rgb8(89, 158, 220),
                     source == store::JavaRuntimeSource::Temurin,
                     Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Temurin),
                 ),
-                choice_button(
+                java_provider_choice(
                     "Azul Zulu",
+                    "Сборки OpenJDK от Azul",
+                    "Z",
+                    Color::from_rgb8(75, 153, 222),
                     source == store::JavaRuntimeSource::Zulu,
                     Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Zulu),
                 ),
-            ]
-            .spacing(7),
-            row![
-                choice_button(
+                java_provider_choice(
                     "Amazon Corretto",
+                    "Дистрибутив OpenJDK от Amazon",
+                    "A",
+                    Color::from_rgb8(225, 160, 88),
                     source == store::JavaRuntimeSource::Corretto,
                     Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Corretto),
                 ),
-                choice_button(
+                java_provider_choice(
                     "BellSoft Liberica",
+                    "OpenJDK с вариантами JRE и JDK",
+                    "L",
+                    Color::from_rgb8(103, 176, 142),
                     source == store::JavaRuntimeSource::Liberica,
                     Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Liberica),
                 ),
-                choice_button(
+                java_provider_choice(
                     "Microsoft OpenJDK",
+                    "Сборка OpenJDK от Microsoft",
+                    "MS",
+                    Color::from_rgb8(100, 158, 218),
                     source == store::JavaRuntimeSource::Microsoft,
                     Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Microsoft),
                 ),
+                java_provider_choice(
+                    "Собственная Java",
+                    "Указать путь к уже установленному runtime",
+                    "J",
+                    Color::from_rgb8(177, 184, 194),
+                    source == store::JavaRuntimeSource::Custom,
+                    Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Custom),
+                ),
             ]
             .spacing(7),
-            choice_button(
-                "Собственная Java",
-                source == store::JavaRuntimeSource::Custom,
-                Message::JavaRuntimeSourceChanged(store::JavaRuntimeSource::Custom),
-            ),
             text("Temurin — сборка Eclipse Adoptium. Остальные поставщики загружаются через Foojay Disco API с выбором нужной версии Java и архитектуры. Архив проверяется по SHA-256 перед установкой в кеш GlowstoneCL.")
                 .size(8)
                 .color(MUTED),
@@ -7103,6 +7206,42 @@ fn mod_icon_handle(handle: Option<image::Handle>, fallback: String) -> Element<'
         .align_x(Alignment::Center)
         .align_y(Alignment::Center)
         .style(|_| glass_style(CYAN_DARK, EDGE))
+        .into()
+}
+
+fn mod_icon_handle_state(
+    handle: Option<image::Handle>,
+    fallback: String,
+    enabled: bool,
+) -> Element<'static, Message> {
+    if enabled {
+        return mod_icon_handle(handle, fallback);
+    }
+    let letter = fallback.chars().next().unwrap_or('M').to_uppercase().to_string();
+    container(text(letter).size(20).color(SUBTLE))
+        .width(48)
+        .height(48)
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .style(|_| glass_style(PANEL, DIVIDER))
+        .into()
+}
+
+fn mod_icon_state(
+    bytes: Option<Vec<u8>>,
+    fallback: String,
+    enabled: bool,
+) -> Element<'static, Message> {
+    if enabled {
+        return mod_icon(bytes, fallback);
+    }
+    let letter = fallback.chars().next().unwrap_or('M').to_uppercase().to_string();
+    container(text(letter).size(20).color(SUBTLE))
+        .width(48)
+        .height(48)
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .style(|_| glass_style(PANEL, DIVIDER))
         .into()
 }
 
@@ -7201,27 +7340,36 @@ fn horizon_catalog_page(app: &App) -> Element<'_, Message> {
         for item in &app.horizon_installed_mods {
             let target_id = app.mod_target_instance.clone().unwrap_or_default();
             let project_id = item.id.clone();
+            let enabled = item.enabled;
+            let main_color = if enabled { TEXT } else { SUBTLE };
+            let secondary_color = if enabled { MUTED } else { SUBTLE };
             installed_list = installed_list.push(
                 container(
                     row![
-                        mod_icon(item.icon_data.clone(), item.name.clone()),
+                        mod_icon_state(item.icon_data.clone(), item.name.clone(), enabled),
                         column![
-                            text(item.name.clone()).size(10).color(TEXT),
-                            text(format!("{} · {}", item.version, item.file_name)).size(8).color(MUTED),
-                            text(if item.enabled { "ВКЛЮЧЁН · HORIZON CONTENT" } else { "ОТКЛЮЧЁН · HORIZON CONTENT" })
-                                .size(7).color(if item.enabled { GREEN } else { ORANGE }),
+                            text(item.name.clone()).size(10).color(main_color),
+                            text(format!("{} · {}", item.version, item.file_name)).size(8).color(secondary_color),
+                            text(if enabled { "ВКЛЮЧЁН · HORIZON CONTENT" } else { "ОТКЛЮЧЁН · HORIZON CONTENT" })
+                                .size(7).color(if enabled { GREEN } else { SUBTLE }),
                         ].spacing(3),
                         Space::new().width(Length::Fill),
-                        quiet_button(
-                            if item.enabled { "Отключить" } else { "Включить" },
-                            Message::SetHorizonModEnabled(target_id.clone(), project_id.clone(), !item.enabled)
-                        ),
+                        toggler(enabled)
+                            .size(19.0)
+                            .on_toggle({
+                                let target_id = target_id.clone();
+                                let project_id = project_id.clone();
+                                move |next| Message::SetHorizonModEnabled(target_id.clone(), project_id.clone(), next)
+                            }),
                         quiet_button("Удалить", Message::RemoveHorizonMod(target_id, project_id)),
                     ].align_y(Alignment::Center).spacing(9)
                 )
                 .padding(10)
                 .width(Length::Fill)
-                .style(|_| glass_style(PANEL_LIGHT, EDGE))
+                .style(move |_| glass_style(
+                    if enabled { PANEL_LIGHT } else { Color::from_rgba(0.09, 0.10, 0.12, 0.62) },
+                    if enabled { EDGE } else { DIVIDER },
+                ))
             );
         }
     }
@@ -7416,31 +7564,44 @@ fn java_catalog_page(app: &App) -> Element<'_, Message> {
         for item in visible_files {
             let file_name = item.file_name.clone();
             let target_id = app.mod_target_instance.clone().unwrap_or_default();
+            let enabled = item.enabled;
+            let main_color = if enabled { TEXT } else { SUBTLE };
+            let secondary_color = if enabled { MUTED } else { SUBTLE };
             installed_list = installed_list.push(
                 container(
                     row![
-                        mod_icon_handle(app.mod_icon_handles.get(&item.file_name).cloned(), item.title.clone()),
+                        mod_icon_handle_state(
+                            app.mod_icon_handles.get(&item.file_name).cloned(),
+                            item.title.clone(),
+                            enabled,
+                        ),
                         column![
-                            text(item.title.clone()).size(10).color(TEXT),
-                            text(format!("{} · {} · {}", item.version, item.file_name, format_file_size(item.size)))
-                                .size(8).color(MUTED),
+                            text(item.title.clone()).size(10).color(main_color),
+                            text(format!("{} · {} · {}", item.version, file_name, format_file_size(item.size)))
+                                .size(8).color(secondary_color),
                             text(format!(
                                 "{} · {}",
-                                if item.enabled { "ВКЛЮЧЁН" } else { "ОТКЛЮЧЁН" },
+                                if enabled { "ВКЛЮЧЁН" } else { "ОТКЛЮЧЁН" },
                                 if item.managed { "GLOWSTONECL" } else { "ВРУЧНУЮ / МОДПАКОМ" }
                             ))
-                                .size(7).color(if item.enabled { GREEN } else { ORANGE }),
+                                .size(7).color(if enabled { GREEN } else { SUBTLE }),
                         ].spacing(3).width(Length::Fill),
-                        quiet_button(
-                            if item.enabled { "Отключить" } else { "Включить" },
-                            Message::SetInstalledModEnabled(target_id.clone(), file_name.clone(), !item.enabled)
-                        ),
+                        toggler(enabled)
+                            .size(19.0)
+                            .on_toggle({
+                                let target_id = target_id.clone();
+                                let file_name = file_name.clone();
+                                move |next| Message::SetInstalledModEnabled(target_id.clone(), file_name.clone(), next)
+                            }),
                         quiet_button("Удалить", Message::RemoveInstalledModFile(target_id, file_name)),
                     ].align_y(Alignment::Center).spacing(8)
                 )
                 .padding(10)
                 .width(Length::Fill)
-                .style(|_| glass_style(PANEL_LIGHT, EDGE))
+                .style(move |_| glass_style(
+                    if enabled { PANEL_LIGHT } else { Color::from_rgba(0.09, 0.10, 0.12, 0.62) },
+                    if enabled { EDGE } else { DIVIDER },
+                ))
             );
         }
         if filtered_files.len() > app.installed_mods_visible {
