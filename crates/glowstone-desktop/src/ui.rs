@@ -195,6 +195,7 @@ pub enum Message {
     InstallHorizonMod(String),
     HorizonModInstallFinished(String, Result<Vec<horizon_mods::InstalledHorizonMod>, String>),
     RemoveHorizonMod(String, String),
+    SetHorizonModEnabled(String, String, bool),
     CreateInstance,
     OpenCreateInstance,
     CloseCreateInstance,
@@ -1372,6 +1373,21 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                     Ok(installed) => {
                         app.horizon_installed_mods = installed;
                         app.notice = Some("Horizon-мод удалён из этой сборки.".to_owned());
+                    }
+                    Err(error) => app.notice = Some(error),
+                }
+            }
+        }
+        Message::SetHorizonModEnabled(target_id, project_id, enabled) => {
+            if app.mod_target_instance.as_deref() == Some(target_id.as_str()) {
+                match horizon_mods::set_mod_enabled(&target_id, &project_id, enabled) {
+                    Ok(installed) => {
+                        app.horizon_installed_mods = installed;
+                        app.notice = Some(if enabled {
+                            "Horizon-мод включён. Перезапусти игру, чтобы применить изменение.".to_owned()
+                        } else {
+                            "Horizon-мод отключён. Файл сохранён в сборке.".to_owned()
+                        });
                     }
                     Err(error) => app.notice = Some(error),
                 }
@@ -7149,9 +7165,14 @@ fn horizon_catalog_page(app: &App) -> Element<'_, Message> {
                         column![
                             text(item.name.clone()).size(10).color(TEXT),
                             text(format!("{} · {}", item.version, item.file_name)).size(8).color(MUTED),
-                            text("HORIZON CONTENT · HMOD").size(7).color(CYAN),
+                            text(if item.enabled { "ВКЛЮЧЁН · HORIZON CONTENT" } else { "ОТКЛЮЧЁН · HORIZON CONTENT" })
+                                .size(7).color(if item.enabled { GREEN } else { ORANGE }),
                         ].spacing(3),
                         Space::new().width(Length::Fill),
+                        quiet_button(
+                            if item.enabled { "Отключить" } else { "Включить" },
+                            Message::SetHorizonModEnabled(target_id.clone(), project_id.clone(), !item.enabled)
+                        ),
                         quiet_button("Удалить", Message::RemoveHorizonMod(target_id, project_id)),
                     ].align_y(Alignment::Center).spacing(9)
                 )
