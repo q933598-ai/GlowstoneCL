@@ -184,7 +184,9 @@ async fn registry_index() -> Result<RegistryIndex, String> {
                 fetch_problem
             };
             format!(
-                "Horizon Registry сейчас недоступен ({fetch_problem}), и локальной копии ещё нет ({cache_error}).                  Официальный сайт Horizon сообщает о временной недоступности GitHub-реестра: https://playhorizon.dev/mods.                  GlowstoneCL пока использует старый GitHub-адрес и ещё не поддерживает подписанный каталог зеркала Horizon."
+                "Horizon Registry сейчас недоступен ({fetch_problem}), и локальной копии ещё нет ({cache_error}).\\n\
+                 Официальный сайт Horizon сообщает о временной недоступности GitHub-реестра: https://playhorizon.dev/mods.\\n\
+                 GlowstoneCL пока использует старый GitHub-адрес и ещё не поддерживает подписанный каталог зеркала Horizon."
             )
         })
 }
