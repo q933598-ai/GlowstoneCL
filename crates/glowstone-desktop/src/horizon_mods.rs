@@ -98,6 +98,9 @@ pub struct InstalledHorizonMod {
     pub sha256: String,
     #[serde(default)]
     pub icon_url: Option<String>,
+    /// Runtime state is read from the instance's horizon-mods.txt settings.
+    #[serde(skip)]
+    pub enabled: bool,
     #[serde(skip)]
     pub icon_data: Option<Vec<u8>>,
 }
@@ -367,6 +370,20 @@ fn save_manifest(instance_id: &str, manifest: &InstalledManifest) -> Result<(), 
         .map_err(|error| format!("Не удалось обновить список Horizon-модов: {error}"))
 }
 
+fn mod_is_enabled(instance_id: &str, id: &str) -> Result<bool, String> {
+    if !valid_mod_id(id) {
+        return Err("Некорректный ID Horizon-мода.".to_owned());
+    }
+    let path = store::instance_directory(instance_id)?.join("horizon-mods.txt");
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(format!("Не удалось прочитать настройки Horizon-модов: {error}")),
+    };
+    let key = format!("mod.{id}:true");
+    Ok(existing.lines().any(|line| line.trim() == key))
+}
+
 fn set_enabled(instance_id: &str, id: &str, enabled: bool) -> Result<(), String> {
     if !valid_mod_id(id) {
         return Err("Некорректный ID Horizon-мода.".to_owned());
@@ -433,9 +450,26 @@ pub fn installed(instance_id: &str) -> Result<Vec<InstalledHorizonMod>, String> 
                 .map(|dir| dir.join(&item.file_name).is_file())
                 .unwrap_or(false)
     });
+    for item in &mut manifest.mods {
+        item.enabled = mod_is_enabled(instance_id, &item.id)?;
+    }
     manifest.mods.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     hydrate_installed_icons(&mut manifest.mods);
     Ok(manifest.mods)
+}
+
+/// Change the activation state of an installed, checksum-tracked Horizon content mod.
+pub fn set_mod_enabled(
+    instance_id: &str,
+    project_id: &str,
+    enabled: bool,
+) -> Result<Vec<InstalledHorizonMod>, String> {
+    let manifest = read_manifest(instance_id)?;
+    if !manifest.mods.iter().any(|item| item.id == project_id) {
+        return Err("Этот Horizon-мод не установлен через GlowstoneCL.".to_owned());
+    }
+    set_enabled(instance_id, project_id, enabled)?;
+    installed(instance_id)
 }
 
 pub async fn install(instance: GameInstance, project_id: String) -> Result<Vec<InstalledHorizonMod>, String> {
@@ -548,6 +582,7 @@ pub async fn install(instance: GameInstance, project_id: String) -> Result<Vec<I
         file_name: target_name,
         sha256: checksum,
         icon_url: project.icon.clone(),
+        enabled: true,
         icon_data,
     });
     set_enabled(&instance.id.0, &project.id, true)?;
