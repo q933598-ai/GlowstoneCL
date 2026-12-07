@@ -587,8 +587,7 @@ pub async fn install(instance: GameInstance, project_id: String) -> Result<Vec<I
     });
     set_enabled(&instance.id.0, &project.id, true)?;
     save_manifest(&instance.id.0, &manifest)?;
-    hydrate_installed_icons(&mut manifest.mods);
-    Ok(manifest.mods)
+    installed(&instance.id.0)
 }
 
 /// Remove only a content mod installed and checksum-tracked by GlowstoneCL.
@@ -613,8 +612,7 @@ pub fn remove(instance_id: &str, project_id: &str) -> Result<Vec<InstalledHorizo
     }
     set_enabled(instance_id, &item.id, false)?;
     save_manifest(instance_id, &manifest)?;
-    hydrate_installed_icons(&mut manifest.mods);
-    Ok(manifest.mods)
+    installed(instance_id)
 }
 
 fn hex(bytes: &[u8]) -> String {
