@@ -8,6 +8,7 @@ mod horizon_mods;
 mod instance_tools;
 mod mods;
 mod modpacks;
+mod resourcepacks;
 mod store;
 mod social;
 mod skin_preview;
