@@ -715,7 +715,7 @@ fn validate_single_component(value: &str) -> Result<(), String> {
 
 /// Opens only a folder inside the selected instance with the platform file manager.
 pub fn open_instance_folder(instance_id: &str, folder: &str) -> Result<(), String> {
-    if !matches!(folder, "saves" | "screenshots" | "mods" | "logs") {
+    if !matches!(folder, "saves" | "screenshots" | "mods" | "logs" | "resourcepacks") {
         return Err("Недопустимый каталог сборки.".to_owned());
     }
     let path = instance_directory(instance_id)?.join(folder);
