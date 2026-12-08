@@ -8394,7 +8394,7 @@ fn resourcepacks_page(app: &App) -> Element<'_, Message> {
         let project_id = project.project_id.clone();
         let project_name = project.title.clone();
         let installed = app.resourcepack_installed.iter()
-            .any(|pack| pack.file_name.starts_with(&format!("{}-", project.project_id)));
+            .any(|pack| pack.project_id.as_deref() == Some(project.project_id.as_str()));
         let installing = app.resourcepacks_busy_project.as_deref() == Some(project.project_id.as_str());
         let install_action = if installed {
             status_chip("УСТАНОВЛЕН", CYAN_DARK, CYAN)
