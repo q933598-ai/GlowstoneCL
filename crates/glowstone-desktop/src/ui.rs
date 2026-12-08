@@ -1220,6 +1220,19 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                         .map(str::to_ascii_lowercase)
                         .filter(|value| matches!(value.as_str(), "png" | "jpg" | "jpeg" | "webp"))
                         .ok_or_else(|| "Поддерживаются только PNG, JPG и WebP.".to_owned())?;
+                    let signature = std::fs::read(&source)
+                        .map_err(|error| format!("Не удалось прочитать изображение: {error}"))?;
+                    let valid_image = match extension.as_str() {
+                        "png" => signature.starts_with(b"\\x89PNG\\r\\n\\x1a\\n"),
+                        "jpg" | "jpeg" => signature.starts_with(&[0xff, 0xd8, 0xff]),
+                        "webp" => signature.len() >= 12
+                            && &signature[..4] == b"RIFF"
+                            && &signature[8..12] == b"WEBP",
+                        _ => false,
+                    };
+                    if !valid_image {
+                        return Err("Содержимое файла не совпадает с форматом изображения.".to_owned());
+                    }
                     let directory = store::instance_directory(&instance_id)?;
                     std::fs::create_dir_all(&directory)
                         .map_err(|error| format!("Не удалось открыть папку сборки: {error}"))?;
