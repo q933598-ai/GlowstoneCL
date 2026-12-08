@@ -14,6 +14,7 @@ use crate::auth::{self, DeviceCodePrompt, PollResult};
 use crate::capes;
 use crate::game::{self, LaunchOutcome};
 use crate::modpacks;
+use crate::resourcepacks;
 use crate::horizon_mods;
 use crate::mods;
 use crate::social;
@@ -41,7 +42,9 @@ const DIVIDER: Color = Color::from_rgba(0.88, 0.91, 0.96, 0.08);
 pub enum Page {
     Home,
     Instances,
+    InstanceDetails,
     Catalog,
+    ResourcePacks,
     Modpacks,
     Downloads,
     Accounts,
@@ -156,10 +159,22 @@ pub enum Message {
     ModpacksSearched(Result<Vec<modpacks::ModpackProject>, String>),
     InstallModpack(String, String),
     ModpackInstallFinished(Result<GameInstance, String>),
+    ResourcePackSearchChanged(String),
+    SearchResourcePacks,
+    SelectResourcePackTarget(String),
+    OpenResourcePacks(String),
+    ResourcePacksSearched(String, Result<Vec<resourcepacks::ResourcePackProject>, String>),
+    InstallResourcePack(String),
+    ResourcePackInstallFinished(String, Result<resourcepacks::InstalledResourcePack, String>),
+    RemoveResourcePack(String, String),
     SelectModSource(ModSource),
     ModTargetSelected(String),
     OpenInstanceMods(String),
     OpenInstanceSettings(String),
+    OpenInstanceDetails(String),
+    PickInstanceAvatar(String),
+    InstanceAvatarPicked(String, Option<PathBuf>),
+    ResetInstanceAvatar(String),
     SaveInstanceSettings,
     InstanceMemoryMinChanged(String),
     InstanceMemoryMaxChanged(String),
@@ -344,6 +359,13 @@ pub struct App {
     modpack_results: Vec<modpacks::ModpackProject>,
     modpacks_busy: bool,
     modpack_installing: Option<String>,
+    resourcepack_target_instance: Option<String>,
+    resourcepack_search: String,
+    resourcepack_results: Vec<resourcepacks::ResourcePackProject>,
+    resourcepack_installed: Vec<resourcepacks::InstalledResourcePack>,
+    resourcepacks_busy: bool,
+    resourcepacks_busy_project: Option<String>,
+    resourcepacks_error: Option<String>,
     offline_name: String,
     client_id: String,
     device_code: Option<DeviceCodePrompt>,
@@ -519,6 +541,15 @@ impl Default for App {
             modpack_results: Vec::new(),
             modpacks_busy: false,
             modpack_installing: None,
+            resourcepack_target_instance: data.settings.selected_instance_id.clone()
+                .filter(|id| data.instances.iter().any(|item| item.id.0 == *id && item.platform == GamePlatform::Java))
+                .or_else(|| data.instances.iter().find(|item| item.platform == GamePlatform::Java).map(|item| item.id.0.clone())),
+            resourcepack_search: String::new(),
+            resourcepack_results: Vec::new(),
+            resourcepack_installed: Vec::new(),
+            resourcepacks_busy: false,
+            resourcepacks_busy_project: None,
+            resourcepacks_error: None,
             offline_name: String::new(),
             client_id: data.settings.microsoft_client_id.clone(),
             device_code: None,
