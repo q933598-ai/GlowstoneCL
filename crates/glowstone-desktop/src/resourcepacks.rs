@@ -306,9 +306,13 @@ pub fn installed(instance_id: &str) -> Result<Vec<InstalledResourcePack>, String
         {
             continue;
         }
+        let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or("Resource Pack");
+        let title = stem.split_once('-')
+            .map(|(_, original_name)| original_name)
+            .unwrap_or(stem)
+            .to_owned();
         result.push(InstalledResourcePack {
-            title: path.file_stem().and_then(|value| value.to_str())
-                .unwrap_or("Resource Pack").to_owned(),
+            title,
             file_name,
             size: metadata.len(),
         });
