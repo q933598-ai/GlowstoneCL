@@ -664,6 +664,20 @@ fn start_catalog_search(app: &mut App, instance: GameInstance) -> iced::Task<Mes
     }
 }
 
+fn start_resourcepack_search(app: &mut App, instance: GameInstance) -> iced::Task<Message> {
+    let target_id = instance.id.0.clone();
+    app.resourcepack_target_instance = Some(target_id.clone());
+    app.resourcepack_installed = resourcepacks::installed(&target_id).unwrap_or_default();
+    app.resourcepack_results.clear();
+    app.resourcepacks_busy = true;
+    app.resourcepacks_error = None;
+    app.resourcepacks_busy_project = None;
+    iced::Task::perform(
+        resourcepacks::search(instance, app.resourcepack_search.clone()),
+        move |result| Message::ResourcePacksSearched(target_id, result),
+    )
+}
+
 fn discord_presence_task(
     enabled: bool,
     details: String,
@@ -740,6 +754,21 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                     modpacks::search(app.modpack_search.clone()),
                     Message::ModpacksSearched,
                 );
+            }
+            if page == Page::ResourcePacks {
+                let selected = app.resourcepack_target_instance.as_deref()
+                    .and_then(|id| app.data.instances.iter().find(|item| item.id.0 == id && item.platform == GamePlatform::Java))
+                    .cloned()
+                    .or_else(|| app.data.settings.selected_instance_id.as_deref()
+                        .and_then(|id| app.data.instances.iter().find(|item| item.id.0 == id && item.platform == GamePlatform::Java))
+                        .cloned())
+                    .or_else(|| app.data.instances.iter().find(|item| item.platform == GamePlatform::Java).cloned());
+                if let Some(instance) = selected {
+                    return start_resourcepack_search(app, instance);
+                }
+                app.resourcepack_target_instance = None;
+                app.resourcepacks_busy = false;
+                app.resourcepacks_error = Some("Сначала создай сборку Minecraft Java, чтобы устанавливать ресурс-паки.".to_owned());
             }
             if page == Page::News {
                 app.selected_news = None;
@@ -877,6 +906,107 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
             }
         }
         Message::ModpackSearchChanged(value) => app.modpack_search = value,
+        Message::ResourcePackSearchChanged(value) => app.resourcepack_search = value,
+        Message::SearchResourcePacks => {
+            let Some(target_id) = app.resourcepack_target_instance.clone() else {
+                app.resourcepacks_error = Some("Сначала выбери сборку Java.".to_owned());
+                return iced::Task::none();
+            };
+            let Some(instance) = app.data.instances.iter()
+                .find(|item| item.id.0 == target_id && item.platform == GamePlatform::Java)
+                .cloned()
+            else {
+                app.resourcepacks_error = Some("Выбранная сборка не найдена или не является Java.".to_owned());
+                return iced::Task::none();
+            };
+            return start_resourcepack_search(app, instance);
+        }
+        Message::SelectResourcePackTarget(target_id) => {
+            let Some(instance) = app.data.instances.iter()
+                .find(|item| item.id.0 == target_id && item.platform == GamePlatform::Java)
+                .cloned()
+            else {
+                app.resourcepacks_error = Some("Ресурс-паки доступны только для сборок Minecraft Java.".to_owned());
+                return iced::Task::none();
+            };
+            return start_resourcepack_search(app, instance);
+        }
+        Message::OpenResourcePacks(instance_id) => {
+            let Some(instance) = app.data.instances.iter()
+                .find(|item| item.id.0 == instance_id && item.platform == GamePlatform::Java)
+                .cloned()
+            else {
+                app.notice = Some("Ресурс-паки Modrinth доступны только для Minecraft Java.".to_owned());
+                return iced::Task::none();
+            };
+            app.page = Page::ResourcePacks;
+            app.notice = None;
+            return start_resourcepack_search(app, instance);
+        }
+        Message::ResourcePacksSearched(target_id, result) => {
+            if app.resourcepack_target_instance.as_deref() == Some(target_id.as_str()) {
+                app.resourcepacks_busy = false;
+                match result {
+                    Ok(results) => {
+                        app.resourcepack_results = results;
+                        app.resourcepacks_error = None;
+                    }
+                    Err(error) => {
+                        app.resourcepack_results.clear();
+                        app.resourcepacks_error = Some(error);
+                    }
+                }
+            }
+        }
+        Message::InstallResourcePack(project_id) => {
+            if app.resourcepacks_busy_project.is_some() {
+                app.notice = Some("Дождись завершения текущей загрузки ресурс-пака.".to_owned());
+                return iced::Task::none();
+            }
+            let Some(target_id) = app.resourcepack_target_instance.clone() else {
+                app.notice = Some("Сначала выбери сборку Java.".to_owned());
+                return iced::Task::none();
+            };
+            let Some(instance) = app.data.instances.iter()
+                .find(|item| item.id.0 == target_id && item.platform == GamePlatform::Java)
+                .cloned()
+            else {
+                app.notice = Some("Выбранная сборка не найдена.".to_owned());
+                return iced::Task::none();
+            };
+            let project_name = app.resourcepack_results.iter()
+                .find(|item| item.project_id == project_id)
+                .map(|item| item.title.clone())
+                .unwrap_or_else(|| "Resource Pack".to_owned());
+            app.resourcepacks_busy_project = Some(project_id.clone());
+            app.notice = Some(format!("Скачиваю ресурс-пак {project_name} и проверяю SHA-1/SHA-512…"));
+            return iced::Task::perform(
+                resourcepacks::install(instance, project_id, project_name),
+                move |result| Message::ResourcePackInstallFinished(target_id, result),
+            );
+        }
+        Message::ResourcePackInstallFinished(target_id, result) => {
+            if app.resourcepack_target_instance.as_deref() == Some(target_id.as_str()) {
+                app.resourcepacks_busy_project = None;
+                app.resourcepack_installed = resourcepacks::installed(&target_id).unwrap_or_default();
+                match result {
+                    Ok(pack) => app.notice = Some(format!(
+                        "Ресурс-пак «{}» установлен. Перезапусти Minecraft или обнови ресурс-паки в настройках игры.",
+                        pack.title
+                    )),
+                    Err(error) => app.notice = Some(error),
+                }
+            }
+        }
+        Message::RemoveResourcePack(instance_id, file_name) => {
+            match resourcepacks::remove(&instance_id, &file_name) {
+                Ok(()) => {
+                    app.resourcepack_installed = resourcepacks::installed(&instance_id).unwrap_or_default();
+                    app.notice = Some(format!("Ресурс-пак {file_name} удалён из этой сборки."));
+                }
+                Err(error) => app.notice = Some(error),
+            }
+        }
         Message::PickLocalModpack => {
             app.show_instance_creator = false;
             if app.modpacks_busy {
@@ -1055,6 +1185,84 @@ pub fn update(app: &mut App, message: Message) -> iced::Task<Message> {
                 );
             } else {
                 app.horizon_installed_mods = horizon_mods::installed(&instance_id).unwrap_or_default();
+            }
+        }
+        Message::OpenInstanceDetails(instance_id) => {
+            if app.data.instances.iter().any(|item| item.id.0 == instance_id) {
+                app.data.settings.selected_instance_id = Some(instance_id);
+                app.page = Page::InstanceDetails;
+                app.notice = store::save(&app.data).err()
+                    .map(|error| format!("Не удалось сохранить выбранную сборку: {error}"));
+            }
+        }
+        Message::PickInstanceAvatar(instance_id) => {
+            return iced::Task::perform(
+                async move {
+                    rfd::AsyncFileDialog::new()
+                        .set_title("Выберите изображение аватара сборки")
+                        .add_filter("Изображения", &["png", "jpg", "jpeg", "webp"])
+                        .pick_file()
+                        .await
+                        .map(|file| file.path().to_path_buf())
+                },
+                move |path| Message::InstanceAvatarPicked(instance_id, path),
+            );
+        }
+        Message::InstanceAvatarPicked(instance_id, source) => {
+            if let Some(source) = source {
+                let result = (|| -> Result<(), String> {
+                    let metadata = std::fs::symlink_metadata(&source)
+                        .map_err(|error| format!("Не удалось открыть изображение: {error}"))?;
+                    if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > 8 * 1024 * 1024 {
+                        return Err("Аватар должен быть обычным файлом изображения размером не более 8 MiB.".to_owned());
+                    }
+                    let extension = source.extension().and_then(|value| value.to_str())
+                        .map(str::to_ascii_lowercase)
+                        .filter(|value| matches!(value.as_str(), "png" | "jpg" | "jpeg" | "webp"))
+                        .ok_or_else(|| "Поддерживаются только PNG, JPG и WebP.".to_owned())?;
+                    let directory = store::instance_directory(&instance_id)?;
+                    std::fs::create_dir_all(&directory)
+                        .map_err(|error| format!("Не удалось открыть папку сборки: {error}"))?;
+                    let temporary = directory.join(format!(".avatar-upload.{extension}.tmp"));
+                    let target = directory.join(format!("avatar.{extension}"));
+                    std::fs::copy(&source, &temporary)
+                        .map_err(|error| format!("Не удалось скопировать аватар: {error}"))?;
+                    for old_extension in ["png", "jpg", "jpeg", "webp"] {
+                        let old = directory.join(format!("avatar.{old_extension}"));
+                        if old != target && old.is_file() {
+                            let _ = std::fs::remove_file(old);
+                        }
+                    }
+                    if target.exists() {
+                        std::fs::remove_file(&target)
+                            .map_err(|error| format!("Не удалось заменить старый аватар: {error}"))?;
+                    }
+                    std::fs::rename(&temporary, &target)
+                        .map_err(|error| format!("Не удалось сохранить аватар сборки: {error}"))?;
+                    Ok(())
+                })();
+                app.notice = Some(match result {
+                    Ok(()) => "Аватар сборки обновлён.".to_owned(),
+                    Err(error) => error,
+                });
+            }
+        }
+        Message::ResetInstanceAvatar(instance_id) => {
+            match store::instance_directory(&instance_id) {
+                Ok(directory) => {
+                    let mut failed = None;
+                    for extension in ["png", "jpg", "jpeg", "webp"] {
+                        let path = directory.join(format!("avatar.{extension}"));
+                        if path.is_file() {
+                            if let Err(error) = std::fs::remove_file(&path) {
+                                failed = Some(format!("Не удалось удалить старый аватар: {error}"));
+                                break;
+                            }
+                        }
+                    }
+                    app.notice = failed.or_else(|| Some("Возвращена автоматическая иконка загрузчика.".to_owned()));
+                }
+                Err(error) => app.notice = Some(error),
             }
         }
         Message::SaveInstanceSettings => {
