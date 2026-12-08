@@ -1,9 +1,10 @@
 //! Modrinth resource-pack discovery and safe per-instance installation.
+use std::collections::HashSet;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use glowstone_core::{GameInstance, GamePlatform};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha1::Sha1;
 use sha2::{Digest as _, Sha512};
@@ -31,6 +32,20 @@ pub struct InstalledResourcePack {
     pub file_name: String,
     pub title: String,
     pub size: u64,
+    pub project_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct InstalledPackRecord {
+    project_id: String,
+    title: String,
+    file_name: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct InstalledPackManifest {
+    packs: Vec<InstalledPackRecord>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -85,6 +100,36 @@ fn http_client() -> Result<reqwest::Client, String> {
 
 fn resourcepacks_directory(instance_id: &str) -> Result<PathBuf, String> {
     Ok(store::instance_directory(instance_id)?.join("resourcepacks"))
+}
+
+fn manifest_path(instance_id: &str) -> Result<PathBuf, String> {
+    Ok(resourcepacks_directory(instance_id)?.join(".glowstone-resourcepacks.json"))
+}
+
+fn read_manifest(instance_id: &str) -> Result<InstalledPackManifest, String> {
+    let path = manifest_path(instance_id)?;
+    if !path.is_file() {
+        return Ok(InstalledPackManifest::default());
+    }
+    let bytes = std::fs::read(&path)
+        .map_err(|error| format!("Не удалось прочитать список ресурс-паков: {error}"))?;
+    serde_json::from_slice(&bytes)
+        .map_err(|error| format!("Список ресурс-паков повреждён: {error}"))
+}
+
+fn save_manifest(instance_id: &str, manifest: &InstalledPackManifest) -> Result<(), String> {
+    let path = manifest_path(instance_id)?;
+    let parent = path.parent()
+        .ok_or_else(|| "Не найден каталог resourcepacks.".to_owned())?;
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("Не удалось создать каталог resourcepacks: {error}"))?;
+    let temporary = path.with_extension("json.tmp");
+    let bytes = serde_json::to_vec_pretty(manifest)
+        .map_err(|error| format!("Не удалось сериализовать список ресурс-паков: {error}"))?;
+    std::fs::write(&temporary, bytes)
+        .map_err(|error| format!("Не удалось сохранить список ресурс-паков: {error}"))?;
+    std::fs::rename(&temporary, &path)
+        .map_err(|error| format!("Не удалось обновить список ресурс-паков: {error}"))
 }
 
 fn valid_project_id(value: &str) -> bool {
@@ -280,10 +325,23 @@ pub async fn install(
     tokio::fs::rename(&temporary, &target).await
         .map_err(|error| format!("Не удалось завершить установку ресурс-пака: {error}"))?;
 
+    let mut manifest = read_manifest(&instance.id.0)?;
+    manifest.packs.retain(|item| item.project_id != project_id);
+    manifest.packs.push(InstalledPackRecord {
+        project_id: project_id.clone(),
+        title: project_name.clone(),
+        file_name: file_name.clone(),
+    });
+    if let Err(error) = save_manifest(&instance.id.0, &manifest) {
+        let _ = tokio::fs::remove_file(&target).await;
+        return Err(error);
+    }
+
     Ok(InstalledResourcePack {
         file_name,
         title: project_name,
         size: bytes.len() as u64,
+        project_id: Some(project_id),
     })
 }
 
@@ -291,32 +349,52 @@ pub fn installed(instance_id: &str) -> Result<Vec<InstalledResourcePack>, String
     let directory = resourcepacks_directory(instance_id)?;
     std::fs::create_dir_all(&directory)
         .map_err(|error| format!("Не удалось открыть папку resourcepacks: {error}"))?;
+
+    let manifest = read_manifest(instance_id)?;
+    let mut tracked = HashSet::new();
     let mut result = Vec::new();
+    for item in manifest.packs {
+        if !valid_project_id(&item.project_id) || safe_archive_name(&item.file_name).is_none() {
+            continue;
+        }
+        let path = directory.join(&item.file_name);
+        let Ok(metadata) = std::fs::symlink_metadata(&path) else { continue };
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            continue;
+        }
+        tracked.insert(item.file_name.clone());
+        result.push(InstalledResourcePack {
+            file_name: item.file_name,
+            title: item.title,
+            size: metadata.len(),
+            project_id: Some(item.project_id),
+        });
+    }
+
+    // Also show ZIPs copied into resourcepacks manually or by another launcher.
     for entry in std::fs::read_dir(&directory)
         .map_err(|error| format!("Не удалось прочитать папку resourcepacks: {error}"))?
     {
         let entry = entry.map_err(|error| format!("Не удалось прочитать ресурс-пак: {error}"))?;
         let path = entry.path();
-        let metadata = std::fs::symlink_metadata(&path)
-            .map_err(|error| format!("Не удалось прочитать свойства ресурс-пака: {error}"))?;
         let file_name = entry.file_name().to_string_lossy().into_owned();
-        if metadata.file_type().is_symlink()
-            || !metadata.is_file()
-            || safe_archive_name(&file_name).is_none()
-        {
+        if tracked.contains(&file_name) || safe_archive_name(&file_name).is_none() {
             continue;
         }
-        let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or("Resource Pack");
-        let title = stem.split_once('-')
-            .map(|(_, original_name)| original_name)
-            .unwrap_or(stem)
-            .to_owned();
+        let metadata = std::fs::symlink_metadata(&path)
+            .map_err(|error| format!("Не удалось прочитать свойства ресурс-пака: {error}"))?;
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            continue;
+        }
         result.push(InstalledResourcePack {
-            title,
+            title: path.file_stem().and_then(|value| value.to_str())
+                .unwrap_or("Resource Pack").to_owned(),
             file_name,
             size: metadata.len(),
+            project_id: None,
         });
     }
+
     result.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
     Ok(result)
 }
@@ -331,7 +409,10 @@ pub fn remove(instance_id: &str, file_name: &str) -> Result<(), String> {
         return Err("Удалять можно только обычные ZIP-файлы из resourcepacks.".to_owned());
     }
     std::fs::remove_file(&path)
-        .map_err(|error| format!("Не удалось удалить ресурс-пак: {error}"))
+        .map_err(|error| format!("Не удалось удалить ресурс-пак: {error}"))?;
+    let mut manifest = read_manifest(instance_id)?;
+    manifest.packs.retain(|item| item.file_name != file_name);
+    save_manifest(instance_id, &manifest)
 }
 
 fn hex(bytes: &[u8]) -> String {
