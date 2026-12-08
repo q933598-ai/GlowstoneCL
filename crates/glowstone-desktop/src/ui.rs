@@ -8311,6 +8311,199 @@ fn modpacks_page(app: &App) -> Element<'_, Message> {
     content.into()
 }
 
+fn resourcepacks_page(app: &App) -> Element<'_, Message> {
+    let selected = app.resourcepack_target_instance.as_deref()
+        .and_then(|id| app.data.instances.iter().find(|item| item.id.0 == id && item.platform == GamePlatform::Java));
+    let current_profile = selected.map(|instance| format!(
+        "{} · Minecraft {} · {}",
+        instance.name, instance.game_version, loader_label(instance.loader)
+    )).unwrap_or_else(|| "Сборка Java не выбрана".to_owned());
+
+    let mut targets = row![text("СБОРКА").size(8).color(MUTED)].spacing(7).align_y(Alignment::Center);
+    let mut target_count = 0usize;
+    for instance in app.data.instances.iter().filter(|item| item.platform == GamePlatform::Java) {
+        target_count += 1;
+        let active = app.resourcepack_target_instance.as_deref() == Some(instance.id.0.as_str());
+        let target_id = instance.id.0.clone();
+        let label = format!("{} · {}", instance.name, instance.game_version);
+        targets = targets.push(
+            button(text(label).size(8).color(if active { CYAN } else { TEXT }))
+                .on_press(Message::SelectResourcePackTarget(target_id))
+                .padding([7, 10])
+                .style(move |theme, status| {
+                    let mut style = button::secondary(theme, status);
+                    style.background = Some(if active { CYAN_DARK } else { PANEL_LIGHT }.into());
+                    style.text_color = if active { CYAN } else { TEXT };
+                    style.border = Border::default().rounded(9).width(1).color(if active { EDGE_BRIGHT } else { EDGE });
+                    if matches!(status, button::Status::Hovered) {
+                        style.background = Some(PANEL.into());
+                    }
+                    style
+                })
+        );
+    }
+
+    let mut installed_list = column![].spacing(7);
+    if app.resourcepack_installed.is_empty() {
+        installed_list = installed_list.push(
+            text("В папке resourcepacks этой сборки пока нет ZIP-ресурс-паков.")
+                .size(9).color(SUBTLE)
+        );
+    } else {
+        for pack in &app.resourcepack_installed {
+            let target_id = app.resourcepack_target_instance.clone().unwrap_or_default();
+            let file_name = pack.file_name.clone();
+            installed_list = installed_list.push(
+                container(
+                    row![
+                        icon("image", CYAN, 18.0),
+                        column![
+                            text(pack.title.clone()).size(10).color(TEXT),
+                            text(format!("{} · {}", pack.file_name, format_file_size(pack.size)))
+                                .size(8).color(MUTED),
+                        ].spacing(3).width(Length::Fill),
+                        quiet_button("Удалить", Message::RemoveResourcePack(target_id, file_name)),
+                    ].spacing(9).align_y(Alignment::Center)
+                )
+                .padding(9)
+                .width(Length::Fill)
+                .style(|_| glass_style(PANEL_LIGHT, EDGE))
+            );
+        }
+    }
+
+    let mut results = column![].spacing(9);
+    for project in &app.resourcepack_results {
+        let project_id = project.project_id.clone();
+        let project_name = project.title.clone();
+        let installed = app.resourcepack_installed.iter()
+            .any(|pack| pack.file_name.starts_with(&format!("{}-", project.project_id)));
+        let installing = app.resourcepacks_busy_project.as_deref() == Some(project.project_id.as_str());
+        let install_action = if installed {
+            status_chip("УСТАНОВЛЕН", CYAN_DARK, CYAN)
+        } else {
+            primary_button(
+                if installing { "Загрузка…" } else { "Установить" },
+                Message::InstallResourcePack(project_id),
+            )
+        };
+        results = results.push(
+            container(
+                row![
+                    mod_icon(None, project.title.clone()),
+                    column![
+                        text(project_name).size(12).color(TEXT),
+                        text(format!("от {} · {} загрузок", project.author, format_downloads(project.downloads)))
+                            .size(8).color(CYAN),
+                        text(project.description.clone()).size(9).color(MUTED),
+                        text(format!("{} версий · {}", project.versions.len(), project.slug))
+                            .size(8).color(SUBTLE),
+                    ].spacing(5).width(Length::Fill),
+                    install_action,
+                ].spacing(12).align_y(Alignment::Center)
+            )
+            .padding(13)
+            .width(Length::Fill)
+            .style(|_| glass_style(PANEL, EDGE))
+        );
+    }
+
+    let mut content = column![
+        section_header(
+            "РЕСУРС-ПАКИ",
+            "Каталог Modrinth · выбирай пакеты оформления и устанавливай их отдельно в каждую Java-сборку."
+        ),
+        container(
+            column![
+                row![
+                    text_input("Найти текстуры, ресурсы и оформление…", &app.resourcepack_search)
+                        .on_input(Message::ResourcePackSearchChanged)
+                        .on_submit(Message::SearchResourcePacks)
+                        .padding(10)
+                        .size(10)
+                        .width(Length::Fill),
+                    primary_button("Найти", Message::SearchResourcePacks),
+                ].spacing(8),
+                targets,
+                text(format!("Целевая сборка: {current_profile}")).size(9).color(MUTED),
+                row![
+                    quiet_button("Открыть папку resourcepacks", Message::OpenInstanceFolder(
+                        app.resourcepack_target_instance.clone().unwrap_or_default(),
+                        "resourcepacks".to_owned()
+                    )),
+                    quiet_button("Обновить список", Message::SearchResourcePacks),
+                ].spacing(8),
+            ].spacing(9)
+        )
+        .padding(13)
+        .width(Length::Fill)
+        .style(|_| glass_style(PANEL, EDGE)),
+    ].spacing(12).width(Length::Fill);
+
+    if target_count == 0 {
+        content = content.push(
+            container(
+                column![
+                    icon("image", SUBTLE, 28.0),
+                    text("Сначала создай Minecraft Java сборку").size(12).color(TEXT),
+                    text("Ресурс-паки хранятся отдельно в каждой Java-сборке.")
+                        .size(9).color(MUTED),
+                    primary_button("Создать сборку", Message::OpenCreateInstance),
+                ]
+                .spacing(8)
+                .align_x(Alignment::Center)
+            )
+            .padding(20)
+            .width(Length::Fill)
+            .style(|_| glass_style(PANEL, EDGE))
+        );
+    } else {
+        content = content.push(preference_panel(
+            "УСТАНОВЛЕННЫЕ РЕСУРС-ПАКИ",
+            "Пакеты находятся в папке resourcepacks выбранной сборки. Удаление не затрагивает другие профили.",
+            installed_list.into(),
+        ));
+        if app.resourcepacks_busy || app.resourcepacks_busy_project.is_some() {
+            content = content.push(text("Загружаю каталог или устанавливаю ресурс-пак…").size(9).color(MUTED));
+        }
+        if let Some(error) = &app.resourcepacks_error {
+            content = content.push(
+                container(text(error.clone()).size(9).color(ORANGE))
+                    .padding(10)
+                    .width(Length::Fill)
+                    .style(|_| glass_style(PANEL, EDGE))
+            );
+        }
+        content = content.push(
+            column![
+                row![
+                    text("КАТАЛОГ MODRINTH").size(9).color(CYAN),
+                    Space::new().width(Length::Fill),
+                    text(format!("{} результатов", app.resourcepack_results.len())).size(8).color(MUTED),
+                ].align_y(Alignment::Center),
+                if app.resourcepack_results.is_empty()
+                    && !app.resourcepacks_busy
+                    && app.resourcepacks_error.is_none()
+                {
+                    text("Ничего не найдено. Попробуй другое название.").size(9).color(SUBTLE).into()
+                } else {
+                    results.into()
+                },
+            ].spacing(8)
+        );
+    }
+
+    if let Some(notice) = &app.notice {
+        content = content.push(
+            container(text(notice.clone()).size(9).color(TEXT))
+                .padding(10)
+                .width(Length::Fill)
+                .style(|_| glass_style(CYAN_DARK, EDGE_BRIGHT))
+        );
+    }
+    content.into()
+}
+
 fn launch_debug_window(app: &App) -> Element<'_, Message> {
     let start = app.launch_output.len().saturating_sub(500);
     let output = if app.launch_output.is_empty() {
