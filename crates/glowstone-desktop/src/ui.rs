@@ -3211,7 +3211,7 @@ pub fn subscription(app: &App) -> iced::Subscription<Message> {
 }
 
 pub fn view(app: &App) -> Element<'_, Message> {
-    let page_body: Element<'_, Message> = if matches!(app.page, Page::Catalog | Page::InstanceSettings | Page::Social) {
+    let page_body: Element<'_, Message> = if matches!(app.page, Page::Catalog | Page::ResourcePacks | Page::InstanceDetails | Page::InstanceSettings | Page::Social) {
         scrollable(main_content(app))
             .height(Length::Fill)
             .width(Length::Fill)
@@ -3403,6 +3403,38 @@ fn draw_glow(frame: &mut canvas::Frame, center: iced::Point, radius: f32, color:
     }
 }
 
+fn instance_avatar(instance: &GameInstance, size: f32) -> Element<'static, Message> {
+    if let Ok(directory) = store::instance_directory(&instance.id.0) {
+        for extension in ["png", "jpg", "jpeg", "webp"] {
+            let path = directory.join(format!("avatar.{extension}"));
+            if path.is_file() {
+                return image::Image::new(image::Handle::from_path(path))
+                    .width(Length::Fixed(size))
+                    .height(Length::Fixed(size))
+                    .content_fit(ContentFit::Cover)
+                    .border_radius((size * 0.22).max(5.0))
+                    .into();
+            }
+        }
+    }
+
+    let accent = match instance.loader {
+        LoaderKind::Vanilla => GREEN,
+        LoaderKind::Fabric => Color::from_rgb8(135, 190, 118),
+        LoaderKind::Forge => Color::from_rgb8(205, 115, 93),
+        LoaderKind::NeoForge => ORANGE,
+        LoaderKind::Quilt => PURPLE,
+        LoaderKind::HorizonContent | LoaderKind::HorizonNative => CYAN,
+    };
+    container(icon(loader_icon(instance.loader), accent, size * 0.48))
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .style(move |_| glass_style(PANEL_LIGHT, EDGE))
+        .into()
+}
+
 fn sidebar(app: &App) -> Element<'_, Message> {
     let english = app.data.settings.language == "en";
     let brand = container(
@@ -3434,10 +3466,56 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     ]
     .spacing(6);
 
+    let mut profile_entries = column![].spacing(5);
+    for instance in &app.data.instances {
+        let id = instance.id.0.clone();
+        let selected = app.data.settings.selected_instance_id.as_deref() == Some(id.as_str())
+            && app.page == Page::InstanceDetails;
+        let name = instance.name.clone();
+        let row_control = button(
+            row![
+                instance_avatar(instance, 30.0),
+                column![
+                    text(name).size(9).color(if selected { TEXT } else { MUTED }),
+                    text(format!("{} · {}", instance.game_version, loader_label(instance.loader)))
+                        .size(7).color(SUBTLE),
+                ]
+                .spacing(2)
+                .width(Length::Fill),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+        )
+        .on_press(Message::OpenInstanceDetails(id.clone()))
+        .width(Length::Fill)
+        .padding(6)
+        .style(move |theme, status| {
+            let mut style = button::text(theme, status);
+            style.background = Some(if selected { CYAN_DARK } else if matches!(status, button::Status::Hovered) { PANEL_LIGHT } else { Color::TRANSPARENT }.into());
+            style.text_color = if selected { TEXT } else { MUTED };
+            style.border = Border::default().rounded(10).width(1).color(if selected { EDGE_BRIGHT } else { Color::TRANSPARENT });
+            style
+        });
+        profile_entries = profile_entries.push(
+            mouse_area(row_control).on_enter(Message::OpenInstanceDetails(id))
+        );
+    }
+    let builds = column![
+        section_label(if english { "PROFILES" } else { "СБОРКИ" }),
+        if app.data.instances.is_empty() {
+            text(if english { "No profiles yet" } else { "Пока нет сборок" }).size(8).color(SUBTLE).into()
+        } else {
+            scrollable(profile_entries).height(Length::Fixed(184.0)).into()
+        },
+        nav_button("layers", if english { "All profiles" } else { "Все сборки" }, Page::Instances, app.page),
+    ]
+    .spacing(5);
+
     let discover = column![
         section_label(if english { "DISCOVER" } else { "ОТКРЫТЬ" }),
         nav_button("puzzle", if english { "Mods" } else { "Моды" }, Page::Catalog, app.page),
         nav_button("package", if english { "Modpacks" } else { "Модпаки" }, Page::Modpacks, app.page),
+        nav_button("image", if english { "Resource packs" } else { "Ресурс-паки" }, Page::ResourcePacks, app.page),
     ]
     .spacing(6);
 
@@ -3510,7 +3588,9 @@ fn sidebar(app: &App) -> Element<'_, Message> {
             brand,
             Space::new().height(23),
             library,
-            Space::new().height(14),
+            Space::new().height(9),
+            builds,
+            Space::new().height(12),
             discover,
             Space::new().height(14),
             system,
@@ -3838,6 +3918,8 @@ fn main_content(app: &App) -> Element<'_, Message> {
     match app.page {
         Page::Home => home_page(app),
         Page::Instances => instances_page(app),
+        Page::InstanceDetails => instance_details_page(app),
+        Page::ResourcePacks => resourcepacks_page(app),
         Page::Accounts => accounts_page(app),
         Page::Wardrobe => wardrobe_page(app),
         Page::Capes => capes_page(app),
