@@ -3933,6 +3933,161 @@ fn main_content(app: &App) -> Element<'_, Message> {
     }
 }
 
+fn instance_details_page(app: &App) -> Element<'_, Message> {
+    let Some(instance_id) = app.data.settings.selected_instance_id.as_deref() else {
+        return column![
+            section_header("МОИ СБОРКИ", "Выбери сборку слева или создай новую."),
+            primary_button("Все сборки", Message::Navigate(Page::Instances)),
+            primary_button("Создать сборку", Message::OpenCreateInstance),
+        ]
+        .spacing(12)
+        .into();
+    };
+    let Some(instance) = app.data.instances.iter().find(|item| item.id.0 == instance_id) else {
+        return column![
+            section_header("СБОРКА НЕ НАЙДЕНА", "Профиль больше не существует."),
+            primary_button("Вернуться к сборкам", Message::Navigate(Page::Instances)),
+        ]
+        .spacing(12)
+        .into();
+    };
+
+    let id = instance.id.0.clone();
+    let platform = match instance.platform {
+        GamePlatform::Java => "Minecraft Java",
+        GamePlatform::Horizon => "Minecraft Horizon",
+        GamePlatform::HorizonOffline => "Horizon Offline",
+    };
+    let state = match instance.state {
+        InstanceState::NotInstalled => "Не установлена",
+        InstanceState::Ready => "Готова к запуску",
+        InstanceState::Broken => "Требует проверки",
+        InstanceState::Updating => "Обновляется",
+    };
+    let custom_avatar = store::instance_directory(&id).ok().is_some_and(|directory| {
+        ["png", "jpg", "jpeg", "webp"].iter().any(|extension| {
+            directory.join(format!("avatar.{extension}")).is_file()
+        })
+    });
+    let description = if instance.description.trim().is_empty() {
+        "Добавь описание в настройках сборки.".to_owned()
+    } else {
+        instance.description.clone()
+    };
+    let loader = format!("{} · Minecraft {}", loader_label(instance.loader), instance.game_version);
+    let mods_action: Element<'static, Message> = if supports_mod_catalog(instance) {
+        quiet_button("Открыть моды", Message::OpenInstanceMods(id.clone()))
+    } else {
+        status_chip("МОДЫ НЕДОСТУПНЫ", PANEL_LIGHT, MUTED)
+    };
+    let resource_packs_action: Element<'static, Message> = if instance.platform == GamePlatform::Java {
+        quiet_button("Ресурс-паки", Message::OpenResourcePacks(id.clone()))
+    } else {
+        status_chip("JAVA ONLY", PANEL_LIGHT, MUTED)
+    };
+
+    column![
+        row![
+            quiet_button("← Все сборки", Message::Navigate(Page::Instances)),
+            Space::new().width(Length::Fill),
+            text("GLOWSTONECL · ПРОФИЛЬ").size(8).color(SUBTLE),
+        ]
+        .align_y(Alignment::Center),
+        container(
+            row![
+                column![
+                    instance_avatar(instance, 112.0),
+                    quiet_button("Изменить аватар", Message::PickInstanceAvatar(id.clone())),
+                    if custom_avatar {
+                        quiet_button("Сбросить аватар", Message::ResetInstanceAvatar(id.clone()))
+                    } else {
+                        text("Иконка загрузчика установлена автоматически").size(7).color(SUBTLE).into()
+                    },
+                ]
+                .spacing(7)
+                .align_x(Alignment::Center),
+                column![
+                    text(instance.name.clone()).size(24).color(TEXT),
+                    text(platform).size(10).color(CYAN),
+                    text(loader).size(10).color(MUTED),
+                    text(state).size(9).color(SUBTLE),
+                    text(description).size(9).color(MUTED),
+                    row![
+                        status_chip(
+                            if instance.client == ClientDistribution::Glowstone { "GLOWSTONE JAVA" } else { "VANILLA CLIENT" },
+                            if instance.client == ClientDistribution::Glowstone { CYAN_DARK } else { PANEL_LIGHT },
+                            if instance.client == ClientDistribution::Glowstone { CYAN } else { MUTED },
+                        ),
+                        if instance.loader_version.is_some() {
+                            status_chip("ЗАФИКСИРОВАННЫЙ ЗАГРУЗЧИК", PANEL_LIGHT, MUTED)
+                        } else {
+                            status_chip("АВТОМАТИЧЕСКАЯ ВЕРСИЯ ЗАГРУЗЧИКА", PANEL_LIGHT, MUTED)
+                        },
+                    ]
+                    .spacing(7),
+                ]
+                .spacing(9)
+                .width(Length::Fill),
+            ]
+            .spacing(20)
+            .align_y(Alignment::Center),
+        )
+        .padding(20)
+        .width(Length::Fill)
+        .style(|_| glass_style(PANEL, EDGE_BRIGHT)),
+        row![
+            primary_button("Играть", Message::LaunchInstance(id.clone())),
+            quiet_button("Настройки сборки", Message::OpenInstanceSettings(id.clone())),
+            quiet_button("Открыть папку mods", Message::OpenInstanceFolder(id.clone(), "mods".to_owned())),
+        ]
+        .spacing(8)
+        .wrap(),
+        preference_panel(
+            "СОДЕРЖИМОЕ СБОРКИ",
+            "Управляй модами, ресурс-паками и настройками отдельно для этого профиля.",
+            column![
+                row![
+                    icon("puzzle", CYAN, 21.0),
+                    column![
+                        text("Моды").size(12).color(TEXT),
+                        text(if supports_mod_catalog(instance) { "Каталог и установленные моды этой сборки" } else { "У этой сборки нет поддерживаемого каталога модов" }).size(8).color(MUTED),
+                    ].spacing(3).width(Length::Fill),
+                    mods_action,
+                ].align_y(Alignment::Center).spacing(10),
+                rule::horizontal(1).style(|_| rule::Style {
+                    color: DIVIDER,
+                    radius: iced::border::Radius::default(),
+                    fill_mode: rule::FillMode::Full,
+                    snap: true,
+                }),
+                row![
+                    icon("image", CYAN, 21.0),
+                    column![
+                        text("Ресурс-паки").size(12).color(TEXT),
+                        text("Поиск, загрузка и хранение в папке resourcepacks этого профиля").size(8).color(MUTED),
+                    ].spacing(3).width(Length::Fill),
+                    resource_packs_action,
+                ].align_y(Alignment::Center).spacing(10),
+            ].spacing(12).into(),
+        ),
+        preference_panel(
+            "ПАПКИ",
+            "Все файлы изолированы внутри выбранной сборки.",
+            row![
+                quiet_button("Открыть resourcepacks", Message::OpenInstanceFolder(id.clone(), "resourcepacks".to_owned())),
+                quiet_button("Открыть saves", Message::OpenInstanceFolder(id.clone(), "saves".to_owned())),
+                quiet_button("Настройки", Message::OpenInstanceSettings(id.clone())),
+            ]
+            .spacing(8)
+            .wrap()
+            .into(),
+        ),
+    ]
+    .spacing(14)
+    .width(Length::Fill)
+    .into()
+}
+
 fn social_page(app: &App) -> Element<'_, Message> {
     let Some(user) = app.social_user.as_ref() else {
         let selected = app.data.settings.selected_account_id.as_ref()
@@ -5427,16 +5582,7 @@ fn instance_card(instance: &GameInstance, selected: bool) -> Element<'static, Me
 
     container(
         row![
-            container(icon(
-                if instance.platform == GamePlatform::Java { "minecraft" } else { "horizon" },
-                if instance.platform == GamePlatform::Java { GREEN } else { ORANGE },
-                20.0,
-            ))
-            .width(44)
-            .height(44)
-            .align_x(Alignment::Center)
-            .align_y(Alignment::Center)
-            .style(|_| glass_style(PANEL_LIGHT, EDGE)),
+            instance_avatar(instance, 48.0),
             column![
                 text(instance.name.clone()).size(12).color(TEXT),
                 description,
