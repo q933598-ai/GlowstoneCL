@@ -3721,13 +3721,17 @@ fn sidebar(app: &App) -> Element<'_, Message> {
             mouse_area(row_control).on_enter(Message::OpenInstanceDetails(id))
         );
     }
+    let profile_content: Element<'_, Message> = if app.data.instances.is_empty() {
+        text(if english { "No profiles yet" } else { "Пока нет сборок" })
+            .size(8)
+            .color(SUBTLE)
+            .into()
+    } else {
+        scrollable(profile_entries).height(Length::Fixed(184.0)).into()
+    };
     let builds = column![
         section_label(if english { "PROFILES" } else { "СБОРКИ" }),
-        if app.data.instances.is_empty() {
-            text(if english { "No profiles yet" } else { "Пока нет сборок" }).size(8).color(SUBTLE).into()
-        } else {
-            scrollable(profile_entries).height(Length::Fixed(184.0)).into()
-        },
+        profile_content,
         nav_button("layers", if english { "All profiles" } else { "Все сборки" }, Page::Instances, app.page),
     ]
     .spacing(5);
@@ -8487,6 +8491,17 @@ fn resourcepacks_page(app: &App) -> Element<'_, Message> {
                     .style(|_| glass_style(PANEL, EDGE))
             );
         }
+        let results_content: Element<'_, Message> = if app.resourcepack_results.is_empty()
+            && !app.resourcepacks_busy
+            && app.resourcepacks_error.is_none()
+        {
+            text("Ничего не найдено. Попробуй другое название.")
+                .size(9)
+                .color(SUBTLE)
+                .into()
+        } else {
+            results.into()
+        };
         content = content.push(
             column![
                 row![
@@ -8494,14 +8509,7 @@ fn resourcepacks_page(app: &App) -> Element<'_, Message> {
                     Space::new().width(Length::Fill),
                     text(format!("{} результатов", app.resourcepack_results.len())).size(8).color(MUTED),
                 ].align_y(Alignment::Center),
-                if app.resourcepack_results.is_empty()
-                    && !app.resourcepacks_busy
-                    && app.resourcepacks_error.is_none()
-                {
-                    text("Ничего не найдено. Попробуй другое название.").size(9).color(SUBTLE).into()
-                } else {
-                    results.into()
-                },
+                results_content,
             ].spacing(8)
         );
     }
