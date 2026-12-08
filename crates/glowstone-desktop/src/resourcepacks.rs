@@ -259,6 +259,7 @@ pub async fn install(
         return Err("Некорректный ID ресурс-пака Modrinth.".to_owned());
     }
 
+    let mut manifest = read_manifest(&instance.id.0)?;
     let http = http_client()?;
     let version = compatible_version(&http, &instance.game_version, &project_id).await?;
     let file = version.files.iter()
@@ -325,7 +326,11 @@ pub async fn install(
     tokio::fs::rename(&temporary, &target).await
         .map_err(|error| format!("Не удалось завершить установку ресурс-пака: {error}"))?;
 
-    let mut manifest = read_manifest(&instance.id.0)?;
+    let previous_files: Vec<String> = manifest.packs.iter()
+        .filter(|item| item.project_id == project_id)
+        .map(|item| item.file_name.clone())
+        .filter(|name| name != &file_name)
+        .collect();
     manifest.packs.retain(|item| item.project_id != project_id);
     manifest.packs.push(InstalledPackRecord {
         project_id: project_id.clone(),
@@ -335,6 +340,16 @@ pub async fn install(
     if let Err(error) = save_manifest(&instance.id.0, &manifest) {
         let _ = tokio::fs::remove_file(&target).await;
         return Err(error);
+    }
+    for old_name in previous_files {
+        if let Some(old_name) = safe_archive_name(&old_name) {
+            let old_path = directory.join(old_name);
+            if let Ok(metadata) = std::fs::symlink_metadata(&old_path) {
+                if metadata.is_file() && !metadata.file_type().is_symlink() {
+                    let _ = tokio::fs::remove_file(old_path).await;
+                }
+            }
+        }
     }
 
     Ok(InstalledResourcePack {
@@ -403,6 +418,7 @@ pub fn remove(instance_id: &str, file_name: &str) -> Result<(), String> {
     let file_name = safe_archive_name(file_name)
         .ok_or_else(|| "Недопустимое имя ZIP-файла.".to_owned())?;
     let path = resourcepacks_directory(instance_id)?.join(file_name);
+    let mut manifest = read_manifest(instance_id)?;
     let metadata = std::fs::symlink_metadata(&path)
         .map_err(|error| format!("Не удалось найти ресурс-пак: {error}"))?;
     if metadata.file_type().is_symlink() || !metadata.is_file() {
@@ -410,7 +426,6 @@ pub fn remove(instance_id: &str, file_name: &str) -> Result<(), String> {
     }
     std::fs::remove_file(&path)
         .map_err(|error| format!("Не удалось удалить ресурс-пак: {error}"))?;
-    let mut manifest = read_manifest(instance_id)?;
     manifest.packs.retain(|item| item.file_name != file_name);
     save_manifest(instance_id, &manifest)
 }
